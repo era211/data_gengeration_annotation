@@ -119,6 +119,7 @@ const TASK_LABELS = {
   text_generation: '文本生成',
   qa: '问答',
   instruction_tuning: '指令微调',
+  event_annotation: '事件属性标注',
 };
 
 const TASK_COLORS = {
@@ -127,6 +128,7 @@ const TASK_COLORS = {
   text_generation: 'badge-success',
   qa: 'badge-danger',
   instruction_tuning: 'badge-gray',
+  event_annotation: 'badge-info',
 };
 
 const STATUS_LABELS = {
@@ -704,6 +706,8 @@ function renderAnnotateBody(item, project) {
     renderQAAnnotation(body, item);
   } else if (taskType === 'instruction_tuning') {
     renderInstructionAnnotation(body, item);
+  } else if (taskType === 'event_annotation') {
+    renderEventAnnotation(body, item, project);
   } else {
     renderTextGenerationAnnotation(body, item);
   }
@@ -1041,3 +1045,403 @@ function itemSummary(content) {
   if (typeof content === 'string') return content.slice(0, 60);
   return (content.text || content.prompt || content.instruction || content.question || JSON.stringify(content)).slice(0, 60);
 }
+
+/* =====================================================================
+   Event Attribute Annotation
+   ===================================================================== */
+
+const EVENT_CATEGORIES = [
+  {
+    key: 'basic_info',
+    name: '基本信息类',
+    attributes: [
+      { key: 'event_id', name: '事件ID', type: 'text', description: '事件的唯一标识符' },
+      { key: 'event_title', name: '事件标题', type: 'text', description: '事件的简短标题', required: true },
+      { key: 'event_summary', name: '事件摘要', type: 'textarea', description: '事件的简要概述' },
+      { key: 'event_description', name: '事件描述', type: 'textarea', description: '事件的详细描述' },
+      { key: 'event_source', name: '事件来源', type: 'text', description: '事件信息的来源渠道' },
+      { key: 'event_language', name: '事件语言', type: 'text', description: '事件描述使用的语言' },
+    ]
+  },
+  {
+    key: 'time_info',
+    name: '时间属性类',
+    attributes: [
+      { key: 'occurrence_time', name: '发生时间', type: 'datetime-local', description: '事件发生的具体时间' },
+      { key: 'end_time', name: '结束时间', type: 'datetime-local', description: '事件结束的具体时间' },
+      { key: 'duration', name: '持续时长', type: 'text', description: '事件持续的时间长度' },
+      { key: 'time_precision', name: '时间精度', type: 'select', description: '时间信息的精确程度', options: ['精确时间', '小时级', '天级', '周级', '月级', '年级', '大致时间', '未知'] },
+      { key: 'timezone', name: '时区', type: 'text', description: '事件发生的时区' },
+      { key: 'time_uncertainty', name: '时间不确定性', type: 'checkbox', description: '时间信息是否存在不确定性' },
+      { key: 'periodicity', name: '周期性', type: 'text', description: '事件是否具有周期性' },
+      { key: 'time_relation', name: '时间相对关系', type: 'text', description: '与其他事件的时间关系' },
+    ]
+  },
+  {
+    key: 'location_info',
+    name: '地点属性类',
+    attributes: [
+      { key: 'occurrence_location', name: '发生地点', type: 'text', description: '事件发生的具体地点' },
+      { key: 'location_type', name: '地点类型', type: 'select', description: '地点的类型分类', options: ['建筑物', '街道', '区域', '城市', '省份', '国家', '大洲', '虚拟空间', '自然地点'] },
+      { key: 'geo_coordinates', name: '地理坐标', type: 'text', description: '地点的经纬度坐标 (格式: 经度,纬度)' },
+      { key: 'country_region', name: '国家/地区', type: 'text', description: '地点所属的国家或地区' },
+      { key: 'city_district', name: '城市/区县', type: 'text', description: '地点所属的城市或区县' },
+      { key: 'location_confidence', name: '地点置信度', type: 'number', description: '地点信息的置信程度 (0-1)' },
+      { key: 'location_hierarchy', name: '地点层级', type: 'text', description: '地点的层级结构 (用逗号分隔)' },
+    ]
+  },
+  {
+    key: 'participant_info',
+    name: '参与者属性类',
+    attributes: [
+      { key: 'primary_participants', name: '主要参与者', type: 'textarea', description: '事件的主要参与方' },
+      { key: 'secondary_participants', name: '次要参与者', type: 'textarea', description: '事件的次要参与方' },
+      { key: 'participant_types', name: '参与者类型', type: 'multiselect', description: '参与者的类型分类', options: ['个人', '组织', '政府机构', '公司企业', '群体', '未知'] },
+      { key: 'participant_count', name: '参与者数量', type: 'number', description: '参与事件的总人数' },
+      { key: 'participant_roles', name: '参与者角色', type: 'text', description: '参与者在事件中的角色' },
+      { key: 'organization_types', name: '组织类型', type: 'text', description: '参与组织的类型' },
+      { key: 'individual_identities', name: '个人身份', type: 'text', description: '参与个人的身份信息' },
+      { key: 'participant_relations', name: '参与者关系', type: 'textarea', description: '参与者之间的关系' },
+    ]
+  },
+  {
+    key: 'event_type_info',
+    name: '事件类型属性类',
+    attributes: [
+      { key: 'main_event_type', name: '主事件类型', type: 'select', description: '事件的主要类型分类', required: true, options: ['事故灾害', '犯罪事件', '商业事件', '政治事件', '社会事件', '体育事件', '娱乐事件', '科技事件', '医疗健康事件', '教育事件', '环境事件', '交通事件', '金融事件', '文化事件', '自然灾害'] },
+      { key: 'sub_event_type', name: '子事件类型', type: 'text', description: '事件的子类型细分' },
+      { key: 'event_domain', name: '事件领域', type: 'text', description: '事件所属的领域' },
+      { key: 'event_severity', name: '事件严重程度', type: 'select', description: '事件的严重程度等级', options: ['轻微', '一般', '中等', '严重', '极其严重'] },
+      { key: 'event_urgency', name: '事件紧急程度', type: 'select', description: '事件的紧急程度等级', options: ['低', '中', '高', '紧急'] },
+      { key: 'event_frequency', name: '事件频率', type: 'text', description: '事件发生的频率' },
+      { key: 'event_typicality', name: '事件典型性', type: 'text', description: '事件的典型程度' },
+    ]
+  },
+  {
+    key: 'causality_info',
+    name: '因果关系属性类',
+    attributes: [
+      { key: 'direct_causes', name: '直接原因', type: 'textarea', description: '导致事件发生的直接原因' },
+      { key: 'root_causes', name: '根本原因', type: 'textarea', description: '导致事件发生的根本原因' },
+      { key: 'triggering_factors', name: '触发因素', type: 'textarea', description: '触发事件的具体因素' },
+      { key: 'direct_results', name: '直接结果', type: 'textarea', description: '事件导致的直接结果' },
+      { key: 'indirect_results', name: '间接结果', type: 'textarea', description: '事件导致的间接结果' },
+      { key: 'causality_confidence', name: '因果置信度', type: 'number', description: '因果关系的置信程度 (0-1)' },
+    ]
+  },
+  {
+    key: 'sentiment_info',
+    name: '情感倾向属性类',
+    attributes: [
+      { key: 'overall_sentiment', name: '整体情感', type: 'select', description: '事件的整体情感倾向', options: ['正面', '负面', '中性', '混合'] },
+      { key: 'positive_sentiment_value', name: '正面情感值', type: 'number', description: '正面情感的量化值 (0-1)' },
+      { key: 'negative_sentiment_value', name: '负面情感值', type: 'number', description: '负面情感的量化值 (0-1)' },
+      { key: 'sentiment_intensity', name: '情感强度', type: 'number', description: '情感表达的强度 (0-1)' },
+      { key: 'sentiment_subject', name: '情感主体', type: 'text', description: '情感所指向的主体' },
+      { key: 'sentiment_dimensions', name: '情感维度', type: 'text', description: '情感的多维度分析 (用逗号分隔)' },
+    ]
+  },
+  {
+    key: 'source_info',
+    name: '来源可信度属性类',
+    attributes: [
+      { key: 'source_type', name: '来源类型', type: 'select', description: '信息来源的类型', options: ['官方媒体', '主流媒体', '社交媒体', '个人账号', '匿名来源', '专业媒体'] },
+      { key: 'source_authority', name: '来源权威性', type: 'text', description: '信息来源的权威程度' },
+      { key: 'information_accuracy', name: '信息准确性', type: 'number', description: '信息的准确程度 (0-1)' },
+      { key: 'information_timeliness', name: '信息时效性', type: 'text', description: '信息的时效程度' },
+      { key: 'information_completeness', name: '信息完整性', type: 'text', description: '信息的完整程度' },
+      { key: 'source_reliability_score', name: '来源可靠性评分', type: 'number', description: '信息来源的可靠性评分 (0-1)' },
+    ]
+  },
+  {
+    key: 'timeline_info',
+    name: '时间线属性类',
+    attributes: [
+      { key: 'event_stage', name: '事件阶段', type: 'select', description: '事件当前所处的阶段', options: ['筹备阶段', '发生阶段', '发展阶段', '高潮阶段', '解决阶段', '后续影响', '已结束', '进行中'] },
+      { key: 'key_time_points', name: '关键时间点', type: 'textarea', description: '事件发展中的关键时间点' },
+      { key: 'preceding_events', name: '前置事件', type: 'textarea', description: '在当前事件之前发生的相关事件' },
+      { key: 'subsequent_events', name: '后续事件', type: 'textarea', description: '在当前事件之后发生的相关事件' },
+      { key: 'parallel_events', name: '并行事件', type: 'textarea', description: '与当前事件同时发生的相关事件' },
+      { key: 'timeline_completeness', name: '时间线完整性', type: 'text', description: '事件时间线的完整程度' },
+    ]
+  },
+  {
+    key: 'context_info',
+    name: '上下文关联属性类',
+    attributes: [
+      { key: 'related_events', name: '相关事件', type: 'textarea', description: '与当前事件相关联的其他事件' },
+      { key: 'topic_tags', name: '主题标签', type: 'text', description: '事件的主题标签 (用逗号分隔)' },
+      { key: 'keywords', name: '关键词', type: 'text', description: '事件的关键词 (用逗号分隔)' },
+      { key: 'context_notes', name: '上下文备注', type: 'textarea', description: '关于事件上下文的额外备注' },
+    ]
+  },
+];
+
+let _eventAnnotationState = {
+  currentCategory: 0,
+  data: {
+    basic_info: {},
+    time_info: {},
+    location_info: {},
+    participant_info: {},
+    event_type_info: {},
+    causality_info: {},
+    sentiment_info: {},
+    source_info: {},
+    timeline_info: {},
+    context_info: {},
+  }
+};
+
+async function renderEventAnnotation(body, item, project) {
+  try {
+    const existingAnnotation = await API.get(`/api/event-attributes/annotations/${item.id}`).catch(() => null);
+    if (existingAnnotation) {
+      _eventAnnotationState.data = {
+        basic_info: existingAnnotation.basic_info || {},
+        time_info: existingAnnotation.time_info || {},
+        location_info: existingAnnotation.location_info || {},
+        participant_info: existingAnnotation.participant_info || {},
+        event_type_info: existingAnnotation.event_type_info || {},
+        causality_info: existingAnnotation.causality_info || {},
+        sentiment_info: existingAnnotation.sentiment_info || {},
+        source_info: existingAnnotation.source_info || {},
+        timeline_info: existingAnnotation.timeline_info || {},
+        context_info: existingAnnotation.context_info || {},
+      };
+    }
+  } catch (e) {
+    console.log('No existing event annotation found');
+  }
+
+  body.innerHTML = `
+    <div class="event-annotation-container">
+      <div class="card" style="margin-bottom:16px">
+        <div style="font-size:.8rem;color:var(--gray-500);margin-bottom:8px;font-weight:600">原文内容</div>
+        <div class="annotation-content-card" style="max-height:200px;overflow-y:auto">
+          ${escHtml(item.content.text || item.content.prompt || JSON.stringify(item.content))}
+        </div>
+      </div>
+
+      <div class="card" style="margin-bottom:16px">
+        <div style="font-size:.85rem;font-weight:600;margin-bottom:12px">属性分类导航</div>
+        <div class="category-tabs" id="category-tabs">
+          ${EVENT_CATEGORIES.map((cat, idx) => `
+            <button class="category-tab ${idx === _eventAnnotationState.currentCategory ? 'active' : ''}" 
+                    onclick="switchEventCategory(${idx})" id="cat-tab-${idx}">
+              <span class="cat-name">${escHtml(cat.name)}</span>
+              <span class="cat-count">${cat.attributes.length}个属性</span>
+            </button>
+          `).join('')}
+        </div>
+      </div>
+
+      <div id="category-content-area"></div>
+
+      <div class="card" style="margin-top:16px">
+        <div class="form-group">
+          <label>标注人</label>
+          <input type="text" id="event-annotator" placeholder="你的名字" value="${item.annotator || ''}">
+        </div>
+        <div style="display:flex;gap:8px;margin-top:12px">
+          <button class="btn btn-primary" onclick="saveEventAnnotation()">✓ 保存事件属性</button>
+          <button class="btn btn-secondary" onclick="resetEventAnnotation()">↺ 重置</button>
+        </div>
+        <div style="margin-top:12px">
+          ${item.status==='annotated'||item.status==='reviewed'?`
+          <div style="display:flex;gap:8px">
+            <button class="btn btn-success" style="flex:1" onclick="reviewEventItem(true)">✓ 通过</button>
+            <button class="btn btn-danger" style="flex:1" onclick="reviewEventItem(false)">✗ 拒绝</button>
+          </div>
+          `:``}
+        </div>
+      </div>
+    </div>
+  `;
+
+  renderEventCategoryContent();
+}
+
+function renderEventCategoryContent() {
+  const area = document.getElementById('category-content-area');
+  if (!area) return;
+
+  const category = EVENT_CATEGORIES[_eventAnnotationState.currentCategory];
+  const categoryData = _eventAnnotationState.data[category.key] || {};
+
+  area.innerHTML = `
+    <div class="card">
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:16px">
+        <div>
+          <div style="font-size:1rem;font-weight:600">${escHtml(category.name)}</div>
+          <div style="font-size:.85rem;color:var(--gray-500);margin-top:4px">
+            包含 ${category.attributes.length} 个属性
+          </div>
+        </div>
+        <div style="display:flex;gap:8px">
+          ${_eventAnnotationState.currentCategory > 0 ? `
+            <button class="btn btn-sm btn-secondary" onclick="switchEventCategory(${_eventAnnotationState.currentCategory - 1})">◀ 上一类</button>
+          ` : ''}
+          ${_eventAnnotationState.currentCategory < EVENT_CATEGORIES.length - 1 ? `
+            <button class="btn btn-sm btn-secondary" onclick="switchEventCategory(${_eventAnnotationState.currentCategory + 1})">下一类 ▶</button>
+          ` : ''}
+        </div>
+      </div>
+
+      <div class="attribute-grid">
+        ${category.attributes.map(attr => renderAttributeInput(attr, categoryData[attr.key])).join('')}
+      </div>
+    </div>
+  `;
+}
+
+function renderAttributeInput(attr, value) {
+  const requiredMark = attr.required ? '<span style="color:var(--danger)">*</span>' : '';
+  const id = `attr-${attr.key}`;
+
+  let inputHtml = '';
+
+  if (attr.type === 'text') {
+    inputHtml = `<input type="text" id="${id}" value="${escHtml(value || '')}" placeholder="请输入${attr.name}" onchange="updateEventAttribute('${attr.key}', this.value)">`;
+  } else if (attr.type === 'textarea') {
+    inputHtml = `<textarea id="${id}" rows="3" placeholder="请输入${attr.name}" onchange="updateEventAttribute('${attr.key}', this.value)">${escHtml(value || '')}</textarea>`;
+  } else if (attr.type === 'number') {
+    inputHtml = `<input type="number" id="${id}" value="${value !== undefined && value !== null ? value : ''}" step="0.01" min="0" max="1" placeholder="请输入${attr.name}" onchange="updateEventAttribute('${attr.key}', parseFloat(this.value) || null)">`;
+  } else if (attr.type === 'checkbox') {
+    inputHtml = `<label style="display:flex;align-items:center;gap:8px;cursor:pointer"><input type="checkbox" id="${id}" ${value ? 'checked' : ''} onchange="updateEventAttribute('${attr.key}', this.checked)"><span>${value ? '是' : '否'}</span></label>`;
+  } else if (attr.type === 'select') {
+    inputHtml = `
+      <select id="${id}" onchange="updateEventAttribute('${attr.key}', this.value)">
+        <option value="">请选择${attr.name}</option>
+        ${(attr.options || []).map(opt => `
+          <option value="${escHtml(opt)}" ${value === opt ? 'selected' : ''}>${escHtml(opt)}</option>
+        `).join('')}
+      </select>
+    `;
+  } else if (attr.type === 'datetime-local') {
+    inputHtml = `<input type="datetime-local" id="${id}" value="${value || ''}" onchange="updateEventAttribute('${attr.key}', this.value)">`;
+  } else if (attr.type === 'multiselect') {
+    const selectedValues = Array.isArray(value) ? value : [];
+    inputHtml = `
+      <div class="checkbox-group" id="${id}">
+        ${(attr.options || []).map(opt => `
+          <label style="display:flex;align-items:center;gap:6px;cursor:pointer;margin-bottom:4px">
+            <input type="checkbox" value="${escHtml(opt)}" ${selectedValues.includes(opt) ? 'checked' : ''} 
+                   onchange="updateMultiSelectAttribute('${attr.key}', '${escHtml(opt)}', this.checked)">
+            <span>${escHtml(opt)}</span>
+          </label>
+        `).join('')}
+      </div>
+    `;
+  } else {
+    inputHtml = `<input type="text" id="${id}" value="${escHtml(value || '')}" placeholder="请输入${attr.name}" onchange="updateEventAttribute('${attr.key}', this.value)">`;
+  }
+
+  return `
+    <div class="form-group attribute-item">
+      <label>${escHtml(attr.name)} ${requiredMark}</label>
+      ${inputHtml}
+      ${attr.description ? `<div style="font-size:.75rem;color:var(--gray-400);margin-top:4px">${escHtml(attr.description)}</div>` : ''}
+    </div>
+  `;
+}
+
+window.switchEventCategory = function (index) {
+  _eventAnnotationState.currentCategory = index;
+  document.querySelectorAll('.category-tab').forEach((tab, i) => {
+    tab.classList.toggle('active', i === index);
+  });
+  renderEventCategoryContent();
+};
+
+window.updateEventAttribute = function (key, value) {
+  const category = EVENT_CATEGORIES[_eventAnnotationState.currentCategory];
+  if (!_eventAnnotationState.data[category.key]) {
+    _eventAnnotationState.data[category.key] = {};
+  }
+  _eventAnnotationState.data[category.key][key] = value;
+};
+
+window.updateMultiSelectAttribute = function (key, option, checked) {
+  const category = EVENT_CATEGORIES[_eventAnnotationState.currentCategory];
+  if (!_eventAnnotationState.data[category.key]) {
+    _eventAnnotationState.data[category.key] = {};
+  }
+  let current = _eventAnnotationState.data[category.key][key] || [];
+  if (!Array.isArray(current)) current = [];
+
+  if (checked) {
+    if (!current.includes(option)) current.push(option);
+  } else {
+    current = current.filter(v => v !== option);
+  }
+  _eventAnnotationState.data[category.key][key] = current;
+};
+
+window.saveEventAnnotation = async function () {
+  const item = _annotateState.items[_annotateState.currentIndex];
+  const annotator = document.getElementById('event-annotator')?.value.trim() || 'anonymous';
+
+  const requestData = {
+    data_item_id: item.id,
+    ..._eventAnnotationState.data
+  };
+
+  try {
+    await API.post('/api/event-attributes/annotations', requestData);
+
+    const annotationSummary = {};
+    for (const [catKey, catData] of Object.entries(_eventAnnotationState.data)) {
+      if (catData && Object.keys(catData).length > 0) {
+        annotationSummary[catKey] = catData;
+      }
+    }
+
+    await API.post(
+      `/api/datasets/${_annotateState.datasetId}/items/${item.id}/annotate`,
+      { annotation: annotationSummary, annotator }
+    );
+
+    toast('事件属性已保存', 'success');
+
+    const nextPending = _annotateState.items.findIndex((it, i) => i > _annotateState.currentIndex && it.status === 'pending');
+    if (nextPending !== -1) {
+      _annotateState.currentIndex = nextPending;
+    } else if (_annotateState.currentIndex < _annotateState.items.length - 1) {
+      _annotateState.currentIndex++;
+    }
+    renderAnnotateUI(document.getElementById('main-content'));
+  } catch (e) {
+    toast(e.message, 'error');
+  }
+};
+
+window.resetEventAnnotation = function () {
+  if (!confirm('确定要重置当前所有事件属性吗？')) return;
+  _eventAnnotationState.data = {
+    basic_info: {},
+    time_info: {},
+    location_info: {},
+    participant_info: {},
+    event_type_info: {},
+    causality_info: {},
+    sentiment_info: {},
+    source_info: {},
+    timeline_info: {},
+    context_info: {},
+  };
+  renderEventCategoryContent();
+  toast('已重置', 'info');
+};
+
+window.reviewEventItem = async function (approved) {
+  const item = _annotateState.items[_annotateState.currentIndex];
+  try {
+    await API.post(`/api/datasets/${_annotateState.datasetId}/items/${item.id}/review?approved=${approved}`);
+    item.status = approved ? 'reviewed' : 'rejected';
+    toast(approved ? '已通过审核' : '已拒绝', approved ? 'success' : 'error');
+    renderAnnotateUI(document.getElementById('main-content'));
+  } catch (e) {
+    toast(e.message, 'error');
+  }
+};

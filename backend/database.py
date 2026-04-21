@@ -1,5 +1,5 @@
 """Database configuration and session management."""
-from sqlalchemy import create_engine, Column, Integer, String, Text, DateTime, ForeignKey, JSON, Enum as SAEnum
+from sqlalchemy import create_engine, Column, Integer, String, Text, DateTime, ForeignKey, JSON, Enum as SAEnum, Boolean, Float
 from sqlalchemy.orm import DeclarativeBase, sessionmaker, relationship
 from datetime import datetime
 import enum
@@ -20,6 +20,99 @@ class TaskType(str, enum.Enum):
     text_generation = "text_generation"
     qa = "qa"
     instruction_tuning = "instruction_tuning"
+    event_annotation = "event_annotation"
+
+
+class EventType(str, enum.Enum):
+    accident = "事故灾害"
+    crime = "犯罪事件"
+    business = "商业事件"
+    political = "政治事件"
+    social = "社会事件"
+    sports = "体育事件"
+    entertainment = "娱乐事件"
+    technology = "科技事件"
+    health = "医疗健康事件"
+    education = "教育事件"
+    environment = "环境事件"
+    transportation = "交通事件"
+    financial = "金融事件"
+    cultural = "文化事件"
+    natural = "自然灾害"
+
+
+class EventSeverity(str, enum.Enum):
+    trivial = "轻微"
+    minor = "一般"
+    moderate = "中等"
+    severe = "严重"
+    critical = "极其严重"
+
+
+class EventUrgency(str, enum.Enum):
+    low = "低"
+    medium = "中"
+    high = "高"
+    critical = "紧急"
+
+
+class SentimentType(str, enum.Enum):
+    positive = "正面"
+    negative = "负面"
+    neutral = "中性"
+    mixed = "混合"
+
+
+class SourceType(str, enum.Enum):
+    official = "官方媒体"
+    mainstream = "主流媒体"
+    social = "社交媒体"
+    personal = "个人账号"
+    anonymous = "匿名来源"
+    professional = "专业媒体"
+
+
+class ParticipantType(str, enum.Enum):
+    individual = "个人"
+    organization = "组织"
+    government = "政府机构"
+    company = "公司企业"
+    group = "群体"
+    unknown = "未知"
+
+
+class LocationType(str, enum.Enum):
+    building = "建筑物"
+    street = "街道"
+    district = "区域"
+    city = "城市"
+    province = "省份"
+    country = "国家"
+    continent = "大洲"
+    virtual = "虚拟空间"
+    natural = "自然地点"
+
+
+class EventStage(str, enum.Enum):
+    preparation = "筹备阶段"
+    occurrence = "发生阶段"
+    development = "发展阶段"
+    climax = "高潮阶段"
+    resolution = "解决阶段"
+    aftermath = "后续影响"
+    completed = "已结束"
+    ongoing = "进行中"
+
+
+class TimePrecision(str, enum.Enum):
+    exact = "精确时间"
+    hour = "小时级"
+    day = "天级"
+    week = "周级"
+    month = "月级"
+    year = "年级"
+    approximate = "大致时间"
+    unknown = "未知"
 
 
 class AnnotationStatus(str, enum.Enum):
@@ -70,6 +163,50 @@ class DataItem(Base):
     updated_at = Column(DateTime, default=lambda: datetime.utcnow(), onupdate=lambda: datetime.utcnow())
 
     dataset = relationship("Dataset", back_populates="items")
+    event_annotation = relationship("EventAnnotation", back_populates="data_item", uselist=False, cascade="all, delete-orphan")
+
+
+class EventAnnotation(Base):
+    __tablename__ = "event_annotations"
+
+    id = Column(Integer, primary_key=True, index=True)
+    data_item_id = Column(Integer, ForeignKey("data_items.id"), nullable=False, unique=True)
+
+    basic_info = Column(JSON, nullable=True)
+    time_info = Column(JSON, nullable=True)
+    location_info = Column(JSON, nullable=True)
+    participant_info = Column(JSON, nullable=True)
+    event_type_info = Column(JSON, nullable=True)
+    causality_info = Column(JSON, nullable=True)
+    sentiment_info = Column(JSON, nullable=True)
+    source_info = Column(JSON, nullable=True)
+    timeline_info = Column(JSON, nullable=True)
+    context_info = Column(JSON, nullable=True)
+
+    created_at = Column(DateTime, default=lambda: datetime.utcnow())
+    updated_at = Column(DateTime, default=lambda: datetime.utcnow(), onupdate=lambda: datetime.utcnow())
+
+    data_item = relationship("DataItem", back_populates="event_annotation")
+
+
+class EventAttributeDefinition(Base):
+    __tablename__ = "event_attribute_definitions"
+
+    id = Column(Integer, primary_key=True, index=True)
+    category = Column(String(100), nullable=False)
+    category_name = Column(String(100), nullable=False)
+    attribute_key = Column(String(100), nullable=False)
+    attribute_name = Column(String(200), nullable=False)
+    attribute_type = Column(String(50), nullable=False)
+    description = Column(Text, nullable=True)
+    is_required = Column(Boolean, default=False)
+    default_value = Column(JSON, nullable=True)
+    options = Column(JSON, nullable=True)
+    order = Column(Integer, default=0)
+    is_active = Column(Boolean, default=True)
+
+    created_at = Column(DateTime, default=lambda: datetime.utcnow())
+    updated_at = Column(DateTime, default=lambda: datetime.utcnow(), onupdate=lambda: datetime.utcnow())
 
 
 def get_db():
