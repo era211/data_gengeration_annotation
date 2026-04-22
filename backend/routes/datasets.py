@@ -139,6 +139,18 @@ def review_item(dataset_id: int, item_id: int, approved: bool, db: Session = Dep
     return {"status": item.status}
 
 
+@router.post("/{dataset_id}/items/{item_id}/submit")
+def submit_for_review(dataset_id: int, item_id: int, db: Session = Depends(get_db)):
+    item = db.query(DataItem).filter(DataItem.id == item_id, DataItem.dataset_id == dataset_id).first()
+    if not item:
+        raise HTTPException(status_code=404, detail="Item not found")
+    if item.status != AnnotationStatus.annotated:
+        raise HTTPException(status_code=400, detail="Only annotated items can be submitted for review")
+    item.status = AnnotationStatus.submitted
+    db.commit()
+    return {"status": item.status}
+
+
 @router.get("/{dataset_id}/export")
 def export_dataset(dataset_id: int, fmt: str = "jsonl", db: Session = Depends(get_db)):
     ds = db.query(Dataset).filter(Dataset.id == dataset_id).first()

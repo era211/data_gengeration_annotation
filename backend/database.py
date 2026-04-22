@@ -118,6 +118,7 @@ class TimePrecision(str, enum.Enum):
 class AnnotationStatus(str, enum.Enum):
     pending = "pending"
     annotated = "annotated"
+    submitted = "submitted"
     reviewed = "reviewed"
     rejected = "rejected"
 

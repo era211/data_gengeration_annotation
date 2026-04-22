@@ -255,6 +255,7 @@ class ProjectStats(BaseModel):
     total_items: int
     pending: int
     annotated: int
+    submitted: int
     reviewed: int
     rejected: int
     progress_pct: float

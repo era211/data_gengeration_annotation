@@ -134,6 +134,7 @@ const TASK_COLORS = {
 const STATUS_LABELS = {
   pending: '待标注',
   annotated: '已标注',
+  submitted: '已提交审核',
   reviewed: '已审核',
   rejected: '已拒绝',
 };
@@ -141,6 +142,7 @@ const STATUS_LABELS = {
 const STATUS_BADGE = {
   pending: 'badge-gray',
   annotated: 'badge-primary',
+  submitted: 'badge-warning',
   reviewed: 'badge-success',
   rejected: 'badge-danger',
 };
@@ -757,7 +759,10 @@ function renderClassificationAnnotation(body, item, labels) {
         </div>
         <div style="display:flex;flex-direction:column;gap:8px">
           <button class="btn btn-primary" onclick="submitAnnotation('classification')">✓ 保存标注</button>
-          ${item.status==='annotated'||item.status==='reviewed'?`
+          ${item.status==='annotated'?`
+          <button class="btn btn-warning" onclick="submitItemForReview()">📤 提交审核</button>
+          `:``}
+          ${item.status==='submitted'||item.status==='reviewed'?`
           <div style="display:flex;gap:8px">
             <button class="btn btn-success" style="flex:1" onclick="reviewItem(true)">✓ 通过</button>
             <button class="btn btn-danger" style="flex:1" onclick="reviewItem(false)">✗ 拒绝</button>
@@ -1025,6 +1030,16 @@ window.reviewItem = async function (approved) {
     await API.post(`/api/datasets/${_annotateState.datasetId}/items/${item.id}/review?approved=${approved}`);
     item.status = approved ? 'reviewed' : 'rejected';
     toast(approved ? '已通过审核' : '已拒绝', approved ? 'success' : 'error');
+    renderAnnotateUI(document.getElementById('main-content'));
+  } catch (e) { toast(e.message, 'error'); }
+};
+
+window.submitItemForReview = async function () {
+  const item = _annotateState.items[_annotateState.currentIndex];
+  try {
+    await API.post(`/api/datasets/${_annotateState.datasetId}/items/${item.id}/submit`);
+    item.status = 'submitted';
+    toast('已提交审核', 'success');
     renderAnnotateUI(document.getElementById('main-content'));
   } catch (e) { toast(e.message, 'error'); }
 };
@@ -1306,7 +1321,10 @@ async function renderEventAnnotation(body, item, project) {
               <button class="btn btn-primary" style="flex:1" onclick="saveEventAnnotation()">✓ 保存标注</button>
               <button class="btn btn-secondary" onclick="resetEventAnnotation()">↺ 重置</button>
             </div>
-            ${item.status==='annotated'||item.status==='reviewed'?`
+            ${item.status==='annotated'?`
+            <button class="btn btn-warning" style="width:100%;margin-top:8px" onclick="submitItemForReview()">📤 提交审核</button>
+            `:``}
+            ${item.status==='submitted'||item.status==='reviewed'?`
             <div style="display:flex;gap:8px;margin-top:8px">
               <button class="btn btn-success" style="flex:1" onclick="reviewEventItem(true)">✓ 通过</button>
               <button class="btn btn-danger" style="flex:1" onclick="reviewEventItem(false)">✗ 拒绝</button>
@@ -1422,14 +1440,32 @@ function handleMouseDown(e) {
   if (toolbar && !toolbar.contains(e.target) && textArea && !textArea.contains(e.target)) {
     cancelSelection();
   }
+  
+  const highlightSpan = e.target.closest('.selection-highlight');
+  if (highlightSpan) {
+    e.preventDefault();
+    e.stopPropagation();
+    const annotationId = parseInt(highlightSpan.dataset.annotationId);
+    if (annotationId) {
+      showAnnotationDetail(annotationId);
+    }
+  }
 }
 
 function handleTextSelection(e) {
   if (!_eventAnnotationState.isSelectionMode) return;
   
-  const selection = window.getSelection();
-  const selectedText = selection.toString().trim();
+  const target = e.target;
+  if (target.closest('.selection-highlight')) {
+    return;
+  }
   
+  const selection = window.getSelection();
+  if (!selection || selection.rangeCount === 0 || selection.isCollapsed) {
+    return;
+  }
+  
+  const selectedText = selection.toString().trim();
   if (!selectedText || selectedText.length < 1) {
     return;
   }
@@ -1440,12 +1476,19 @@ function handleTextSelection(e) {
   }
 
   const range = selection.getRangeAt(0);
-  const textContent = textArea.textContent;
-  const preSelectionRange = document.createRange();
-  preSelectionRange.selectNodeContents(textArea);
-  preSelectionRange.setEnd(range.startContainer, range.startOffset);
-  const startOffset = preSelectionRange.toString().length;
-  const endOffset = startOffset + selectedText.length;
+  const startContainer = range.startContainer;
+  const endContainer = range.endContainer;
+  
+  if (startContainer.nodeType !== Node.TEXT_NODE || endContainer.nodeType !== Node.TEXT_NODE) {
+    return;
+  }
+  
+  const startOffset = calculateTextOffset(textArea, startContainer, range.startOffset);
+  const endOffset = calculateTextOffset(textArea, endContainer, range.endOffset);
+  
+  if (startOffset === -1 || endOffset === -1 || startOffset >= endOffset) {
+    return;
+  }
 
   _eventAnnotationState.currentSelection = {
     text: selectedText,
@@ -1460,6 +1503,26 @@ function handleTextSelection(e) {
   } else {
     showSelectionToolbar(selectedText);
   }
+}
+
+function calculateTextOffset(container, targetNode, nodeOffset) {
+  let offset = 0;
+  const walker = document.createTreeWalker(
+    container,
+    NodeFilter.SHOW_TEXT,
+    null,
+    false
+  );
+  
+  let node;
+  while ((node = walker.nextNode())) {
+    if (node === targetNode) {
+      return offset + nodeOffset;
+    }
+    offset += node.length;
+  }
+  
+  return -1;
 }
 
 async function quickFillSelection(selectedText, startOffset, endOffset) {
@@ -1485,7 +1548,12 @@ async function quickFillSelection(selectedText, startOffset, endOffset) {
     
     cancelSelection();
     renderExistingSelectionAnnotations();
+    
+    const catIndex = _eventAnnotationState.categories.findIndex(c => c.id === categoryId);
+    _eventAnnotationState.expandedCategories.add(catIndex);
     renderAccordionContent();
+    
+    scrollToAttribute(categoryId, attributeId);
     
     const category = _eventAnnotationState.categories.find(c => c.id === categoryId);
     const attr = category?.attributes.find(a => a.id === attributeId);
@@ -1494,6 +1562,20 @@ async function quickFillSelection(selectedText, startOffset, endOffset) {
     toast('填充失败: ' + e.message, 'error');
     showSelectionToolbar(selectedText);
   }
+}
+
+function scrollToAttribute(categoryId, attributeId) {
+  setTimeout(() => {
+    const attrContainer = document.querySelector(`[data-category="${categoryId}"][data-attr="${attributeId}"]`);
+    if (attrContainer) {
+      attrContainer.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      attrContainer.style.transition = 'background-color 0.3s';
+      attrContainer.style.backgroundColor = 'var(--primary-light)';
+      setTimeout(() => {
+        attrContainer.style.backgroundColor = '';
+      }, 1500);
+    }
+  }, 100);
 }
 
 function showSelectionToolbar(selectedText) {
@@ -1575,7 +1657,14 @@ async function confirmSelectionAnnotation() {
     
     cancelSelection();
     renderExistingSelectionAnnotations();
+    
+    const catIndex = _eventAnnotationState.categories.findIndex(c => c.id === categoryId);
+    _eventAnnotationState.expandedCategories.add(catIndex);
     renderAccordionContent();
+    
+    if (attributeId) {
+      scrollToAttribute(categoryId, attributeId);
+    }
     
     toast('划词标注已添加', 'success');
   } catch (e) {
@@ -1896,7 +1985,7 @@ function renderDynamicAttributeInput(categoryId, attr, value) {
   }
 
   return `
-    <div class="form-group attribute-item" style="padding:12px;background:var(--gray-50);border-radius:8px;border:1px solid var(--gray-100)">
+    <div class="form-group attribute-item" data-category="${categoryId}" data-attr="${attr.id}" style="padding:12px;background:var(--gray-50);border-radius:8px;border:1px solid var(--gray-100)">
       <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px">
         <label style="margin-bottom:0;display:flex;align-items:center;gap:6px">
           ${escHtml(attr.name)} ${requiredMark}
