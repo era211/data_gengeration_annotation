@@ -15,7 +15,7 @@ logger = logging.getLogger(__name__)
 
 def init_event_attributes():
     """Initialize event attribute definitions if they don't exist."""
-    from backend.routes.event_attributes import EVENT_ATTRIBUTE_CATEGORIES
+    from backend.event_schema import EVENT_ATTRIBUTE_SCHEMA
     from datetime import datetime
 
     db = SessionLocal()
@@ -26,12 +26,12 @@ def init_event_attributes():
             return
 
         order_counter = 0
-        for category in EVENT_ATTRIBUTE_CATEGORIES:
+        for category in EVENT_ATTRIBUTE_SCHEMA["categories"]:
             for attr in category["attributes"]:
                 definition = EventAttributeDefinition(
-                    category=category["category"],
-                    category_name=category["category_name"],
-                    attribute_key=attr["key"],
+                    category=category["id"],
+                    category_name=category["name"],
+                    attribute_key=attr["id"],
                     attribute_name=attr["name"],
                     attribute_type=attr["type"],
                     description=attr.get("description"),
@@ -46,7 +46,7 @@ def init_event_attributes():
                 order_counter += 1
 
         db.commit()
-        logger.info(f"Successfully initialized {order_counter} event attributes across {len(EVENT_ATTRIBUTE_CATEGORIES)} categories")
+        logger.info(f"Successfully initialized {order_counter} event attributes across {len(EVENT_ATTRIBUTE_SCHEMA['categories'])} categories")
     except Exception as e:
         logger.error(f"Error initializing event attributes: {e}")
         db.rollback()
