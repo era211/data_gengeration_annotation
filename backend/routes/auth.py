@@ -43,8 +43,13 @@ def simple_verify(plain_password: str, hashed_password: str) -> bool:
 
 def get_password_hash(password: str) -> str:
     """Hash password using best available method."""
+    global USE_BCRYPT
     if USE_BCRYPT and pwd_context:
-        return pwd_context.hash(password)
+        try:
+            return pwd_context.hash(password)
+        except Exception as e:
+            logger.warning(f"bcrypt hash failed: {e}, falling back to SHA256")
+            USE_BCRYPT = False
     return simple_hash(password)
 
 
@@ -52,9 +57,10 @@ def verify_password(plain_password: str, hashed_password: str) -> bool:
     """Verify password against hash."""
     if USE_BCRYPT and pwd_context:
         try:
-            return pwd_context.verify(plain_password, hashed_password)
-        except Exception:
-            pass
+            if pwd_context.verify(plain_password, hashed_password):
+                return True
+        except Exception as e:
+            logger.warning(f"bcrypt verify failed: {e}, trying SHA256")
     return simple_verify(plain_password, hashed_password)
 
 
@@ -140,6 +146,68 @@ class UserCreate(BaseModel):
     username: str
     password: str
     role: UserRole = UserRole.annotator
+
+
+class RegisterRequest(BaseModel):
+    username: str
+    password: str
+    confirmPassword: str
+    role: UserRole = UserRole.annotator
+
+
+@router.post("/register")
+async def register(request: RegisterRequest, db: Session = Depends(get_db)):
+    if request.username.strip() == "":
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="用户名不能为空"
+        )
+    
+    if len(request.username) < 3:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="用户名至少需要3个字符"
+        )
+    
+    if request.password != request.confirmPassword:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="两次密码输入不一致"
+        )
+    
+    if len(request.password) < 4:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="密码至少需要4个字符"
+        )
+    
+    existing = db.query(User).filter(User.username == request.username).first()
+    if existing:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="用户名已存在"
+        )
+    
+    new_user = User(
+        username=request.username,
+        password_hash=get_password_hash(request.password),
+        role=request.role
+    )
+    db.add(new_user)
+    db.commit()
+    db.refresh(new_user)
+    
+    logger.info(f"New user registered: {request.username}, role: {request.role.value}")
+    
+    return {
+        "success": True,
+        "message": "注册成功，请登录",
+        "user": {
+            "id": new_user.id,
+            "username": new_user.username,
+            "role": new_user.role.value
+        }
+    }
 
 
 @router.post("/login")
