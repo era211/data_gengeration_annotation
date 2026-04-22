@@ -1,21 +1,22 @@
 """Event Attribute Schema Definition - Deep Nested Structure with 10 Categories and 64 Subclasses."""
 
 EVENT_ATTRIBUTE_SCHEMA = {
+
     "version": "2.0",
-    "name": "事件属性标注体系",
-    "description": "支持10大类、64小类的深度嵌套事件属性体系",
+    "name": "事件属性标注体",
+    "description": "支持10大类�?4小类的深度嵌套事件属性体�?",
     "categories": [
         {
             "id": "basic_info",
-            "name": "基本信息类",
+            "name": "基本信息",
             "icon": "📋",
-            "description": "事件的基本识别信息",
+            "description": "事件的基本识别信�?",
             "attributes": [
                 {
                     "id": "event_id",
                     "name": "事件ID",
                     "type": "text",
-                    "description": "事件的唯一标识符",
+                    "description": "事件的唯一标识�?",
                     "required": False,
                     "auto_generate": True
                 },
@@ -23,7 +24,7 @@ EVENT_ATTRIBUTE_SCHEMA = {
                     "id": "event_title",
                     "name": "事件标题",
                     "type": "text",
-                    "description": "事件的简短标题",
+                    "description": "事件的简短标题或标�?",
                     "required": True,
                     "support_selection": True
                 },
@@ -31,7 +32,7 @@ EVENT_ATTRIBUTE_SCHEMA = {
                     "id": "event_summary",
                     "name": "事件摘要",
                     "type": "textarea",
-                    "description": "事件的简要概述",
+                    "description": "事件的简要概�?",
                     "required": False,
                     "support_selection": True
                 },
@@ -39,7 +40,7 @@ EVENT_ATTRIBUTE_SCHEMA = {
                     "id": "event_description",
                     "name": "事件描述",
                     "type": "textarea",
-                    "description": "事件的详细描述",
+                    "description": "事件的详细描�?",
                     "required": False,
                     "support_selection": True
                 },
@@ -47,7 +48,7 @@ EVENT_ATTRIBUTE_SCHEMA = {
                     "id": "event_source",
                     "name": "事件来源",
                     "type": "select",
-                    "description": "事件信息的来源渠道",
+                    "description": "事件信息的来源渠�?",
                     "required": False,
                     "options": [
                         {"value": "official_media", "label": "官方媒体"},
@@ -85,21 +86,22 @@ EVENT_ATTRIBUTE_SCHEMA = {
             "id": "time_info",
             "name": "时间属性类",
             "icon": "⏰",
-            "description": "事件的时间相关属性",
+            "description": "事件的时间相关属性�?",
             "attributes": [
                 {
                     "id": "occurrence_time",
                     "name": "发生时间",
                     "type": "datetime",
-                    "description": "事件发生的具体时间",
+                    "description": "事件发生的具体时�?,
                     "required": False,
                     "support_selection": True
                 },
                 {
                     "id": "end_time",
                     "name": "结束时间",
+                    "name": "结束时间",
                     "type": "datetime",
-                    "description": "事件结束的具体时间",
+                    "description": "事件结束的具体时�?",
                     "required": False,
                     "support_selection": True
                 },
@@ -107,19 +109,19 @@ EVENT_ATTRIBUTE_SCHEMA = {
                     "id": "duration",
                     "name": "持续时长",
                     "type": "text",
-                    "description": "事件持续的时间长度",
+                    "description": "事件持续的时间长�?,
                     "required": False
                 },
                 {
                     "id": "time_precision",
                     "name": "时间精度",
                     "type": "select",
-                    "description": "时间信息的精确程度",
+                    "description": "时间信息的精确程�?,
                     "required": False,
                     "options": [
                         {"value": "exact", "label": "精确到秒"},
-                        {"value": "minute", "label": "精确到分钟"},
-                        {"value": "hour", "label": "精确到小时"},
+                        {"value": "minute", "label": "精确到分�?},
+                        {"value": "hour", "label": "精确到小�?},
                         {"value": "day", "label": "精确到天"},
                         {"value": "week", "label": "精确到周"},
                         {"value": "month", "label": "精确到月"},
@@ -132,38 +134,38 @@ EVENT_ATTRIBUTE_SCHEMA = {
                     "id": "timezone",
                     "name": "时区",
                     "type": "select",
-                    "description": "事件发生的时区",
+                    "description": "事件发生的时�?,
                     "required": False,
                     "options": [
                         {"value": "UTC+8", "label": "北京时间 (UTC+8)"},
                         {"value": "UTC+9", "label": "东京时间 (UTC+9)"},
                         {"value": "UTC+0", "label": "格林威治标准时间 (UTC)"},
                         {"value": "UTC-5", "label": "东部时间 (UTC-5)"},
-                        {"value": "UTC-8", "label": "太平洋时间 (UTC-8)"},
+                        {"value": "UTC-8", "label": "太平洋时�?(UTC-8)"},
                         {"value": "other", "label": "其他时区"}
                     ]
                 },
                 {
                     "id": "time_uncertainty",
-                    "name": "时间不确定性",
+                    "name": "时间不确定�?,
                     "type": "checkbox",
-                    "description": "时间信息是否存在不确定性",
+                    "description": "时间信息是否存在不确定�?,
                     "required": False
                 },
                 {
                     "id": "periodicity",
-                    "name": "周期性",
+                    "name": "周期�?,
                     "type": "select",
-                    "description": "事件是否具有周期性",
+                    "description": "事件是否具有周期�?,
                     "required": False,
                     "options": [
-                        {"value": "once", "label": "一次性事件"},
+                        {"value": "once", "label": "一次性事�?},
                         {"value": "daily", "label": "每日"},
                         {"value": "weekly", "label": "每周"},
                         {"value": "monthly", "label": "每月"},
-                        {"value": "quarterly", "label": "每季度"},
+                        {"value": "quarterly", "label": "每季�?},
                         {"value": "yearly", "label": "每年"},
-                        {"value": "irregular", "label": "不定期重复"}
+                        {"value": "irregular", "label": "不定期重�?}
                     ]
                 },
                 {
@@ -173,8 +175,8 @@ EVENT_ATTRIBUTE_SCHEMA = {
                     "description": "与其他事件的时间关系",
                     "required": False,
                     "options": [
-                        {"value": "before", "label": "发生在...之前"},
-                        {"value": "after", "label": "发生在...之后"},
+                        {"value": "before", "label": "发生�?..之前"},
+                        {"value": "after", "label": "发生�?..之后"},
                         {"value": "simultaneous", "label": "同时发生"},
                         {"value": "overlap", "label": "时间重叠"},
                         {"value": "trigger", "label": "触发关系"},
@@ -188,13 +190,13 @@ EVENT_ATTRIBUTE_SCHEMA = {
             "id": "location_info",
             "name": "地点属性类",
             "icon": "📍",
-            "description": "事件的地点相关属性",
+            "description": "事件的地点相关属�?,
             "attributes": [
                 {
                     "id": "occurrence_location",
                     "name": "发生地点",
                     "type": "cascading_select",
-                    "description": "事件发生的具体地点（级联选择）",
+                    "description": "事件发生的具体地点（级联选择�?,
                     "required": False,
                     "support_selection": True,
                     "cascade_levels": [
@@ -204,12 +206,12 @@ EVENT_ATTRIBUTE_SCHEMA = {
                             "options": [
                                 {"value": "asia", "label": "亚洲", "children": "asia_countries"},
                                 {"value": "europe", "label": "欧洲", "children": "europe_countries"},
-                                {"value": "north_america", "label": "北美洲", "children": "na_countries"},
-                                {"value": "south_america", "label": "南美洲", "children": "sa_countries"},
+                                {"value": "north_america", "label": "北美�?, "children": "na_countries"},
+                                {"value": "south_america", "label": "南美�?, "children": "sa_countries"},
                                 {"value": "africa", "label": "非洲", "children": "africa_countries"},
-                                {"value": "oceania", "label": "大洋洲", "children": "oceania_countries"},
-                                {"value": "antarctica", "label": "南极洲", "children": null},
-                                {"value": "global", "label": "全球/跨国", "children": null},
+                                {"value": "oceania", "label": "大洋�?, "children": "oceania_countries"},
+                                {"value": "antarctica", "label": "南极�?, "children": None},
+                                {"value": "global", "label": "全球/跨国", "children": None},
                                 {"value": "virtual", "label": "虚拟空间", "children": "virtual_types"}
                             ]
                         },
@@ -219,127 +221,127 @@ EVENT_ATTRIBUTE_SCHEMA = {
                             "groups": {
                                 "asia_countries": [
                                     {"value": "china", "label": "中国", "children": "china_regions"},
-                                    {"value": "japan", "label": "日本", "children": null},
-                                    {"value": "korea_south", "label": "韩国", "children": null},
-                                    {"value": "korea_north", "label": "朝鲜", "children": null},
-                                    {"value": "india", "label": "印度", "children": null},
-                                    {"value": "russia_asia", "label": "俄罗斯（亚洲部分）", "children": null},
-                                    {"value": "thailand", "label": "泰国", "children": null},
-                                    {"value": "vietnam", "label": "越南", "children": null},
-                                    {"value": "singapore", "label": "新加坡", "children": null},
-                                    {"value": "malaysia", "label": "马来西亚", "children": null},
-                                    {"value": "indonesia", "label": "印度尼西亚", "children": null},
-                                    {"value": "philippines", "label": "菲律宾", "children": null},
-                                    {"value": "pakistan", "label": "巴基斯坦", "children": null},
-                                    {"value": "bangladesh", "label": "孟加拉国", "children": null},
-                                    {"value": "iran", "label": "伊朗", "children": null},
-                                    {"value": "iraq", "label": "伊拉克", "children": null},
-                                    {"value": "saudi_arabia", "label": "沙特阿拉伯", "children": null},
-                                    {"value": "uae", "label": "阿联酋", "children": null},
-                                    {"value": "israel", "label": "以色列", "children": null},
-                                    {"value": "other_asia", "label": "其他亚洲国家", "children": null}
+                                    {"value": "japan", "label": "日本", "children": None},
+                                    {"value": "korea_south", "label": "韩国", "children": None},
+                                    {"value": "korea_north", "label": "朝鲜", "children": None},
+                                    {"value": "india", "label": "印度", "children": None},
+                                    {"value": "russia_asia", "label": "俄罗斯（亚洲部分�?, "children": None},
+                                    {"value": "thailand", "label": "泰国", "children": None},
+                                    {"value": "vietnam", "label": "越南", "children": None},
+                                    {"value": "singapore", "label": "新加�?, "children": None},
+                                    {"value": "malaysia", "label": "马来西亚", "children": None},
+                                    {"value": "indonesia", "label": "印度尼西�?, "children": None},
+                                    {"value": "philippines", "label": "菲律�?, "children": None},
+                                    {"value": "pakistan", "label": "巴基斯坦", "children": None},
+                                    {"value": "bangladesh", "label": "孟加拉国", "children": None},
+                                    {"value": "iran", "label": "伊朗", "children": None},
+                                    {"value": "iraq", "label": "伊拉�?, "children": None},
+                                    {"value": "saudi_arabia", "label": "沙特阿拉�?, "children": None},
+                                    {"value": "uae", "label": "阿联�?, "children": None},
+                                    {"value": "israel", "label": "以色�?, "children": None},
+                                    {"value": "other_asia", "label": "其他亚洲国家", "children": None}
                                 ],
                                 "europe_countries": [
-                                    {"value": "russia_europe", "label": "俄罗斯（欧洲部分）", "children": null},
-                                    {"value": "germany", "label": "德国", "children": null},
-                                    {"value": "france", "label": "法国", "children": null},
-                                    {"value": "uk", "label": "英国", "children": null},
-                                    {"value": "italy", "label": "意大利", "children": null},
-                                    {"value": "spain", "label": "西班牙", "children": null},
-                                    {"value": "poland", "label": "波兰", "children": null},
-                                    {"value": "netherlands", "label": "荷兰", "children": null},
-                                    {"value": "belgium", "label": "比利时", "children": null},
-                                    {"value": "sweden", "label": "瑞典", "children": null},
-                                    {"value": "norway", "label": "挪威", "children": null},
-                                    {"value": "finland", "label": "芬兰", "children": null},
-                                    {"value": "denmark", "label": "丹麦", "children": null},
-                                    {"value": "switzerland", "label": "瑞士", "children": null},
-                                    {"value": "austria", "label": "奥地利", "children": null},
-                                    {"value": "other_europe", "label": "其他欧洲国家", "children": null}
+                                    {"value": "russia_europe", "label": "俄罗斯（欧洲部分�?, "children": None},
+                                    {"value": "germany", "label": "德国", "children": None},
+                                    {"value": "france", "label": "法国", "children": None},
+                                    {"value": "uk", "label": "英国", "children": None},
+                                    {"value": "italy", "label": "意大�?, "children": None},
+                                    {"value": "spain", "label": "西班�?, "children": None},
+                                    {"value": "poland", "label": "波兰", "children": None},
+                                    {"value": "netherlands", "label": "荷兰", "children": None},
+                                    {"value": "belgium", "label": "比利�?, "children": None},
+                                    {"value": "sweden", "label": "瑞典", "children": None},
+                                    {"value": "norway", "label": "挪威", "children": None},
+                                    {"value": "finland", "label": "芬兰", "children": None},
+                                    {"value": "denmark", "label": "丹麦", "children": None},
+                                    {"value": "switzerland", "label": "瑞士", "children": None},
+                                    {"value": "austria", "label": "奥地�?, "children": None},
+                                    {"value": "other_europe", "label": "其他欧洲国家", "children": None}
                                 ],
                                 "na_countries": [
                                     {"value": "usa", "label": "美国", "children": "usa_states"},
-                                    {"value": "canada", "label": "加拿大", "children": null},
-                                    {"value": "mexico", "label": "墨西哥", "children": null},
-                                    {"value": "other_na", "label": "其他北美洲国家", "children": null}
+                                    {"value": "canada", "label": "加拿�?, "children": None},
+                                    {"value": "mexico", "label": "墨西�?, "children": None},
+                                    {"value": "other_na", "label": "其他北美洲国�?, "children": None}
                                 ],
                                 "sa_countries": [
-                                    {"value": "brazil", "label": "巴西", "children": null},
-                                    {"value": "argentina", "label": "阿根廷", "children": null},
-                                    {"value": "chile", "label": "智利", "children": null},
-                                    {"value": "colombia", "label": "哥伦比亚", "children": null},
-                                    {"value": "peru", "label": "秘鲁", "children": null},
-                                    {"value": "other_sa", "label": "其他南美洲国家", "children": null}
+                                    {"value": "brazil", "label": "巴西", "children": None},
+                                    {"value": "argentina", "label": "阿根�?, "children": None},
+                                    {"value": "chile", "label": "智利", "children": None},
+                                    {"value": "colombia", "label": "哥伦比亚", "children": None},
+                                    {"value": "peru", "label": "秘鲁", "children": None},
+                                    {"value": "other_sa", "label": "其他南美洲国�?, "children": None}
                                 ],
                                 "africa_countries": [
-                                    {"value": "egypt", "label": "埃及", "children": null},
-                                    {"value": "south_africa", "label": "南非", "children": null},
-                                    {"value": "nigeria", "label": "尼日利亚", "children": null},
-                                    {"value": "kenya", "label": "肯尼亚", "children": null},
-                                    {"value": "ethiopia", "label": "埃塞俄比亚", "children": null},
-                                    {"value": "other_africa", "label": "其他非洲国家", "children": null}
+                                    {"value": "egypt", "label": "埃及", "children": None},
+                                    {"value": "south_africa", "label": "南非", "children": None},
+                                    {"value": "nigeria", "label": "尼日利亚", "children": None},
+                                    {"value": "kenya", "label": "肯尼�?, "children": None},
+                                    {"value": "ethiopia", "label": "埃塞俄比�?, "children": None},
+                                    {"value": "other_africa", "label": "其他非洲国家", "children": None}
                                 ],
                                 "oceania_countries": [
-                                    {"value": "australia", "label": "澳大利亚", "children": null},
-                                    {"value": "new_zealand", "label": "新西兰", "children": null},
-                                    {"value": "other_oceania", "label": "其他大洋洲国家", "children": null}
+                                    {"value": "australia", "label": "澳大利亚", "children": None},
+                                    {"value": "new_zealand", "label": "新西�?, "children": None},
+                                    {"value": "other_oceania", "label": "其他大洋洲国�?, "children": None}
                                 ],
                                 "virtual_types": [
-                                    {"value": "internet", "label": "互联网", "children": null},
-                                    {"value": "metaverse", "label": "元宇宙", "children": null},
-                                    {"value": "online_game", "label": "网络游戏", "children": null},
-                                    {"value": "social_platform", "label": "社交平台", "children": null},
-                                    {"value": "other_virtual", "label": "其他虚拟空间", "children": null}
+                                    {"value": "internet", "label": "互联�?, "children": None},
+                                    {"value": "metaverse", "label": "元宇�?, "children": None},
+                                    {"value": "online_game", "label": "网络游戏", "children": None},
+                                    {"value": "social_platform", "label": "社交平台", "children": None},
+                                    {"value": "other_virtual", "label": "其他虚拟空间", "children": None}
                                 ],
                                 "china_regions": [
-                                    {"value": "beijing", "label": "北京市", "children": null},
-                                    {"value": "shanghai", "label": "上海市", "children": null},
-                                    {"value": "guangdong", "label": "广东省", "children": null},
-                                    {"value": "zhejiang", "label": "浙江省", "children": null},
-                                    {"value": "jiangsu", "label": "江苏省", "children": null},
-                                    {"value": "shandong", "label": "山东省", "children": null},
-                                    {"value": "henan", "label": "河南省", "children": null},
-                                    {"value": "sichuan", "label": "四川省", "children": null},
-                                    {"value": "hubei", "label": "湖北省", "children": null},
-                                    {"value": "hunan", "label": "湖南省", "children": null},
-                                    {"value": "fujian", "label": "福建省", "children": null},
-                                    {"value": "shaanxi", "label": "陕西省", "children": null},
-                                    {"value": "hebei", "label": "河北省", "children": null},
-                                    {"value": "anhui", "label": "安徽省", "children": null},
-                                    {"value": "liaoning", "label": "辽宁省", "children": null},
-                                    {"value": "chongqing", "label": "重庆市", "children": null},
-                                    {"value": "tianjin", "label": "天津市", "children": null},
-                                    {"value": "jiangxi", "label": "江西省", "children": null},
-                                    {"value": "guangxi", "label": "广西壮族自治区", "children": null},
-                                    {"value": "yunnan", "label": "云南省", "children": null},
-                                    {"value": "shanxi", "label": "山西省", "children": null},
-                                    {"value": "guizhou", "label": "贵州省", "children": null},
-                                    {"value": "heilongjiang", "label": "黑龙江省", "children": null},
-                                    {"value": "jilin", "label": "吉林省", "children": null},
-                                    {"value": "gansu", "label": "甘肃省", "children": null},
-                                    {"value": "neimenggu", "label": "内蒙古自治区", "children": null},
-                                    {"value": "xinjiang", "label": "新疆维吾尔自治区", "children": null},
-                                    {"value": "hainan", "label": "海南省", "children": null},
-                                    {"value": "ningxia", "label": "宁夏回族自治区", "children": null},
-                                    {"value": "qinghai", "label": "青海省", "children": null},
-                                    {"value": "xizang", "label": "西藏自治区", "children": null},
-                                    {"value": "taiwan", "label": "台湾省", "children": null},
-                                    {"value": "hongkong", "label": "香港特别行政区", "children": null},
-                                    {"value": "macau", "label": "澳门特别行政区", "children": null},
-                                    {"value": "other_china", "label": "其他地区", "children": null}
+                                    {"value": "beijing", "label": "北京�?, "children": None},
+                                    {"value": "shanghai", "label": "上海�?, "children": None},
+                                    {"value": "guangdong", "label": "广东�?, "children": None},
+                                    {"value": "zhejiang", "label": "浙江�?, "children": None},
+                                    {"value": "jiangsu", "label": "江苏�?, "children": None},
+                                    {"value": "shandong", "label": "山东�?, "children": None},
+                                    {"value": "henan", "label": "河南�?, "children": None},
+                                    {"value": "sichuan", "label": "四川�?, "children": None},
+                                    {"value": "hubei", "label": "湖北�?, "children": None},
+                                    {"value": "hunan", "label": "湖南�?, "children": None},
+                                    {"value": "fujian", "label": "福建�?, "children": None},
+                                    {"value": "shaanxi", "label": "陕西�?, "children": None},
+                                    {"value": "hebei", "label": "河北�?, "children": None},
+                                    {"value": "anhui", "label": "安徽�?, "children": None},
+                                    {"value": "liaoning", "label": "辽宁�?, "children": None},
+                                    {"value": "chongqing", "label": "重庆�?, "children": None},
+                                    {"value": "tianjin", "label": "天津�?, "children": None},
+                                    {"value": "jiangxi", "label": "江西�?, "children": None},
+                                    {"value": "guangxi", "label": "广西壮族自治�?, "children": None},
+                                    {"value": "yunnan", "label": "云南�?, "children": None},
+                                    {"value": "shanxi", "label": "山西�?, "children": None},
+                                    {"value": "guizhou", "label": "贵州�?, "children": None},
+                                    {"value": "heilongjiang", "label": "黑龙江省", "children": None},
+                                    {"value": "jilin", "label": "吉林�?, "children": None},
+                                    {"value": "gansu", "label": "甘肃�?, "children": None},
+                                    {"value": "neimenggu", "label": "内蒙古自治区", "children": None},
+                                    {"value": "xinjiang", "label": "新疆维吾尔自治区", "children": None},
+                                    {"value": "hainan", "label": "海南�?, "children": None},
+                                    {"value": "ningxia", "label": "宁夏回族自治�?, "children": None},
+                                    {"value": "qinghai", "label": "青海�?, "children": None},
+                                    {"value": "xizang", "label": "西藏自治�?, "children": None},
+                                    {"value": "taiwan", "label": "台湾�?, "children": None},
+                                    {"value": "hongkong", "label": "香港特别行政�?, "children": None},
+                                    {"value": "macau", "label": "澳门特别行政�?, "children": None},
+                                    {"value": "other_china", "label": "其他地区", "children": None}
                                 ],
                                 "usa_states": [
-                                    {"value": "california", "label": "加利福尼亚州", "children": null},
-                                    {"value": "texas", "label": "得克萨斯州", "children": null},
-                                    {"value": "new_york", "label": "纽约州", "children": null},
-                                    {"value": "florida", "label": "佛罗里达州", "children": null},
-                                    {"value": "illinois", "label": "伊利诺伊州", "children": null},
-                                    {"value": "pennsylvania", "label": "宾夕法尼亚州", "children": null},
-                                    {"value": "ohio", "label": "俄亥俄州", "children": null},
-                                    {"value": "georgia", "label": "佐治亚州", "children": null},
-                                    {"value": "north_carolina", "label": "北卡罗来纳州", "children": null},
-                                    {"value": "michigan", "label": "密歇根州", "children": null},
-                                    {"value": "other_usa", "label": "其他州", "children": null}
+                                    {"value": "california", "label": "加利福尼亚州", "children": None},
+                                    {"value": "texas", "label": "得克萨斯�?, "children": None},
+                                    {"value": "new_york", "label": "纽约�?, "children": None},
+                                    {"value": "florida", "label": "佛罗里达�?, "children": None},
+                                    {"value": "illinois", "label": "伊利诺伊�?, "children": None},
+                                    {"value": "pennsylvania", "label": "宾夕法尼亚州", "children": None},
+                                    {"value": "ohio", "label": "俄亥俄州", "children": None},
+                                    {"value": "georgia", "label": "佐治亚州", "children": None},
+                                    {"value": "north_carolina", "label": "北卡罗来纳州", "children": None},
+                                    {"value": "michigan", "label": "密歇根州", "children": None},
+                                    {"value": "other_usa", "label": "其他�?, "children": None}
                                 ]
                             }
                         },
@@ -354,18 +356,18 @@ EVENT_ATTRIBUTE_SCHEMA = {
                     "id": "location_type",
                     "name": "地点类型",
                     "type": "tag_select",
-                    "description": "地点的类型分类",
+                    "description": "地点的类型分�?,
                     "required": False,
                     "multi_select": True,
                     "options": [
-                        {"value": "building", "label": "建筑物"},
+                        {"value": "building", "label": "建筑�?},
                         {"value": "street", "label": "街道"},
                         {"value": "district", "label": "区域"},
                         {"value": "park", "label": "公园"},
                         {"value": "stadium", "label": "体育场馆"},
                         {"value": "hospital", "label": "医院"},
                         {"value": "school", "label": "学校"},
-                        {"value": "office_building", "label": "办公楼"},
+                        {"value": "office_building", "label": "办公�?},
                         {"value": "shopping_mall", "label": "商场"},
                         {"value": "restaurant", "label": "餐厅"},
                         {"value": "hotel", "label": "酒店"},
@@ -391,9 +393,9 @@ EVENT_ATTRIBUTE_SCHEMA = {
                 },
                 {
                     "id": "location_confidence",
-                    "name": "地点置信度",
+                    "name": "地点置信�?,
                     "type": "slider",
-                    "description": "地点信息的置信程度",
+                    "description": "地点信息的置信程�?,
                     "required": False,
                     "min_value": 0,
                     "max_value": 1,
@@ -403,7 +405,7 @@ EVENT_ATTRIBUTE_SCHEMA = {
                     "id": "location_hierarchy",
                     "name": "地点层级",
                     "type": "tag_select",
-                    "description": "地点的层级结构",
+                    "description": "地点的层级结�?,
                     "required": False,
                     "multi_select": True,
                     "options": [
@@ -424,11 +426,11 @@ EVENT_ATTRIBUTE_SCHEMA = {
             "id": "participant_info",
             "name": "参与者属性类",
             "icon": "👥",
-            "description": "事件的参与者相关属性",
+            "description": "事件的参与者相关属�?,
             "attributes": [
                 {
                     "id": "primary_participants",
-                    "name": "主要参与者",
+                    "name": "主要参与�?,
                     "type": "entity_list",
                     "description": "事件的主要参与方",
                     "required": False,
@@ -444,13 +446,13 @@ EVENT_ATTRIBUTE_SCHEMA = {
                             {"value": "unknown", "label": "未知"}
                         ]},
                         {"id": "role", "name": "角色", "type": "select", "required": False, "options": [
-                            {"value": "initiator", "label": "发起者"},
-                            {"value": "victim", "label": "受害者"},
-                            {"value": "perpetrator", "label": "施害者"},
-                            {"value": "witness", "label": "目击者"},
-                            {"value": "mediator", "label": "调解者"},
-                            {"value": "beneficiary", "label": "受益者"},
-                            {"value": "observer", "label": "观察者"},
+                            {"value": "initiator", "label": "发起�?},
+                            {"value": "victim", "label": "受害�?},
+                            {"value": "perpetrator", "label": "施害�?},
+                            {"value": "witness", "label": "目击�?},
+                            {"value": "mediator", "label": "调解�?},
+                            {"value": "beneficiary", "label": "受益�?},
+                            {"value": "observer", "label": "观察�?},
                             {"value": "other", "label": "其他"}
                         ]},
                         {"id": "identity", "name": "身份", "type": "text", "required": False}
@@ -458,7 +460,7 @@ EVENT_ATTRIBUTE_SCHEMA = {
                 },
                 {
                     "id": "secondary_participants",
-                    "name": "次要参与者",
+                    "name": "次要参与�?,
                     "type": "entity_list",
                     "description": "事件的次要参与方",
                     "required": False,
@@ -478,28 +480,28 @@ EVENT_ATTRIBUTE_SCHEMA = {
                 },
                 {
                     "id": "participant_count",
-                    "name": "参与者数量",
+                    "name": "参与者数�?,
                     "type": "cascading_select",
-                    "description": "参与事件的总人数（范围选择）",
+                    "description": "参与事件的总人数（范围选择�?,
                     "required": False,
                     "cascade_levels": [
                         {
                             "level": 1,
-                            "name": "数量级",
+                            "name": "数量�?,
                             "options": [
-                                {"value": "single", "label": "单人", "children": null},
-                                {"value": "small", "label": "少数人 (2-10)", "children": null},
-                                {"value": "medium", "label": "中等规模 (11-100)", "children": null},
-                                {"value": "large", "label": "大规模 (101-1000)", "children": null},
-                                {"value": "huge", "label": "超大规模 (1000+)", "children": null},
-                                {"value": "unknown", "label": "人数未知", "children": null}
+                                {"value": "single", "label": "单人", "children": None},
+                                {"value": "small", "label": "少数�?(2-10)", "children": None},
+                                {"value": "medium", "label": "中等规模 (11-100)", "children": None},
+                                {"value": "large", "label": "大规�?(101-1000)", "children": None},
+                                {"value": "huge", "label": "超大规模 (1000+)", "children": None},
+                                {"value": "unknown", "label": "人数未知", "children": None}
                             ]
                         }
                     ]
                 },
                 {
                     "id": "participant_relations",
-                    "name": "参与者关系",
+                    "name": "参与者关�?,
                     "type": "tag_select",
                     "description": "参与者之间的关系类型",
                     "required": False,
@@ -509,10 +511,10 @@ EVENT_ATTRIBUTE_SCHEMA = {
                         {"value": "colleague", "label": "同事关系"},
                         {"value": "friend", "label": "朋友关系"},
                         {"value": "enemy", "label": "敌对关系"},
-                        {"value": "stranger", "label": "陌生人"},
+                        {"value": "stranger", "label": "陌生�?},
                         {"value": "business", "label": "商业伙伴"},
                         {"value": "legal", "label": "法律关系"},
-                        {"value": "hierarchical", "label": "上下级关系"},
+                        {"value": "hierarchical", "label": "上下级关�?},
                         {"value": "peer", "label": "同辈关系"},
                         {"value": "unknown", "label": "关系未知"}
                     ]
@@ -521,7 +523,7 @@ EVENT_ATTRIBUTE_SCHEMA = {
                     "id": "organization_types",
                     "name": "组织类型",
                     "type": "tag_select",
-                    "description": "参与组织的类型",
+                    "description": "参与组织的类�?,
                     "required": False,
                     "multi_select": True,
                     "options": [
@@ -529,7 +531,7 @@ EVENT_ATTRIBUTE_SCHEMA = {
                         {"value": "state_owned", "label": "国有企业"},
                         {"value": "private", "label": "民营企业"},
                         {"value": "foreign", "label": "外资企业"},
-                        {"value": "ngo", "label": "非政府组织"},
+                        {"value": "ngo", "label": "非政府组�?},
                         {"value": "educational", "label": "教育机构"},
                         {"value": "medical", "label": "医疗机构"},
                         {"value": "military", "label": "军事机构"},
@@ -543,7 +545,7 @@ EVENT_ATTRIBUTE_SCHEMA = {
                     "id": "individual_identities",
                     "name": "个人身份",
                     "type": "tag_select",
-                    "description": "参与个人的身份标签",
+                    "description": "参与个人的身份标�?,
                     "required": False,
                     "multi_select": True,
                     "options": [
@@ -551,13 +553,13 @@ EVENT_ATTRIBUTE_SCHEMA = {
                         {"value": "worker", "label": "工人"},
                         {"value": "professional", "label": "专业人士"},
                         {"value": "manager", "label": "管理人员"},
-                        {"value": "entrepreneur", "label": "企业家"},
+                        {"value": "entrepreneur", "label": "企业�?},
                         {"value": "government_official", "label": "政府官员"},
                         {"value": "celebrity", "label": "名人"},
                         {"value": "criminal", "label": "犯罪人员"},
-                        {"value": "victim", "label": "受害者"},
-                        {"value": "witness", "label": "目击者"},
-                        {"value": "elderly", "label": "老年人"},
+                        {"value": "victim", "label": "受害�?},
+                        {"value": "witness", "label": "目击�?},
+                        {"value": "elderly", "label": "老年�?},
                         {"value": "minor", "label": "未成年人"},
                         {"value": "disabled", "label": "残障人士"},
                         {"value": "foreigner", "label": "外籍人士"},
@@ -569,20 +571,20 @@ EVENT_ATTRIBUTE_SCHEMA = {
         {
             "id": "event_type_info",
             "name": "事件类型属性类",
-            "icon": "🏷️",
-            "description": "事件的类型相关属性",
+            "icon": "🏷�?,
+            "description": "事件的类型相关属�?,
             "attributes": [
                 {
                     "id": "main_event_type",
-                    "name": "主事件类型",
+                    "name": "主事件类�?,
                     "type": "cascading_select",
-                    "description": "事件的主要类型分类（级联选择）",
+                    "description": "事件的主要类型分类（级联选择�?,
                     "required": True,
                     "support_selection": True,
                     "cascade_levels": [
                         {
                             "level": 1,
-                            "name": "一级分类",
+                            "name": "一级分�?,
                             "options": [
                                 {"value": "accident", "label": "事故灾害", "children": "accident_subtypes"},
                                 {"value": "crime", "label": "犯罪事件", "children": "crime_subtypes"},
@@ -595,7 +597,7 @@ EVENT_ATTRIBUTE_SCHEMA = {
                                 {"value": "health", "label": "医疗健康事件", "children": "health_subtypes"},
                                 {"value": "education", "label": "教育事件", "children": "education_subtypes"},
                                 {"value": "environment", "label": "环境事件", "children": "environment_subtypes"},
-                                {"value": "transportation", "label": "交通事件", "children": "transport_subtypes"},
+                                {"value": "transportation", "label": "交通事�?, "children": "transport_subtypes"},
                                 {"value": "financial", "label": "金融事件", "children": "financial_subtypes"},
                                 {"value": "cultural", "label": "文化事件", "children": "cultural_subtypes"},
                                 {"value": "natural", "label": "自然灾害", "children": "natural_subtypes"},
@@ -607,162 +609,162 @@ EVENT_ATTRIBUTE_SCHEMA = {
                             "name": "二级分类",
                             "groups": {
                                 "accident_subtypes": [
-                                    {"value": "traffic_accident", "label": "交通事故", "children": "traffic_detail"},
+                                    {"value": "traffic_accident", "label": "交通事�?, "children": "traffic_detail"},
                                     {"value": "industrial_accident", "label": "工业事故", "children": "industrial_detail"},
                                     {"value": "fire", "label": "火灾事故", "children": "fire_detail"},
-                                    {"value": "construction_accident", "label": "建筑事故", "children": null},
-                                    {"value": "mining_accident", "label": "矿难事故", "children": null},
-                                    {"value": "chemical_accident", "label": "化学品事故", "children": null},
-                                    {"value": "nuclear_accident", "label": "核事故", "children": null},
-                                    {"value": "other_accident", "label": "其他事故", "children": null}
+                                    {"value": "construction_accident", "label": "建筑事故", "children": None},
+                                    {"value": "mining_accident", "label": "矿难事故", "children": None},
+                                    {"value": "chemical_accident", "label": "化学品事�?, "children": None},
+                                    {"value": "nuclear_accident", "label": "核事�?, "children": None},
+                                    {"value": "other_accident", "label": "其他事故", "children": None}
                                 ],
                                 "crime_subtypes": [
                                     {"value": "violent_crime", "label": "暴力犯罪", "children": "violent_detail"},
                                     {"value": "property_crime", "label": "财产犯罪", "children": "property_detail"},
                                     {"value": "economic_crime", "label": "经济犯罪", "children": "economic_detail"},
-                                    {"value": "drug_crime", "label": "毒品犯罪", "children": null},
+                                    {"value": "drug_crime", "label": "毒品犯罪", "children": None},
                                     {"value": "cyber_crime", "label": "网络犯罪", "children": "cyber_detail"},
-                                    {"value": "organized_crime", "label": "有组织犯罪", "children": null},
-                                    {"value": "white_collar", "label": "白领犯罪", "children": null},
-                                    {"value": "juvenile_crime", "label": "未成年人犯罪", "children": null},
-                                    {"value": "other_crime", "label": "其他犯罪", "children": null}
+                                    {"value": "organized_crime", "label": "有组织犯�?, "children": None},
+                                    {"value": "white_collar", "label": "白领犯罪", "children": None},
+                                    {"value": "juvenile_crime", "label": "未成年人犯罪", "children": None},
+                                    {"value": "other_crime", "label": "其他犯罪", "children": None}
                                 ],
                                 "business_subtypes": [
-                                    {"value": "merger_acquisition", "label": "并购重组", "children": null},
-                                    {"value": "financing", "label": "融资事件", "children": null},
-                                    {"value": "ipo", "label": "上市事件", "children": null},
-                                    {"value": "bankruptcy", "label": "破产清算", "children": null},
-                                    {"value": "labor_dispute", "label": "劳资纠纷", "children": null},
-                                    {"value": "product_release", "label": "产品发布", "children": null},
-                                    {"value": "cooperation", "label": "商业合作", "children": null},
-                                    {"value": "lawsuit", "label": "商业诉讼", "children": null},
-                                    {"value": "scandal", "label": "企业丑闻", "children": null},
-                                    {"value": "other_business", "label": "其他商业事件", "children": null}
+                                    {"value": "merger_acquisition", "label": "并购重组", "children": None},
+                                    {"value": "financing", "label": "融资事件", "children": None},
+                                    {"value": "ipo", "label": "上市事件", "children": None},
+                                    {"value": "bankruptcy", "label": "破产清算", "children": None},
+                                    {"value": "labor_dispute", "label": "劳资纠纷", "children": None},
+                                    {"value": "product_release", "label": "产品发布", "children": None},
+                                    {"value": "cooperation", "label": "商业合作", "children": None},
+                                    {"value": "lawsuit", "label": "商业诉讼", "children": None},
+                                    {"value": "scandal", "label": "企业丑闻", "children": None},
+                                    {"value": "other_business", "label": "其他商业事件", "children": None}
                                 ],
                                 "political_subtypes": [
-                                    {"value": "election", "label": "选举事件", "children": null},
-                                    {"value": "legislation", "label": "立法事件", "children": null},
-                                    {"value": "policy_change", "label": "政策变动", "children": null},
-                                    {"value": "diplomatic_event", "label": "外交事件", "children": null},
-                                    {"value": "political_scandal", "label": "政治丑闻", "children": null},
-                                    {"value": "protest", "label": "抗议示威", "children": null},
-                                    {"value": "coup", "label": "政变事件", "children": null},
-                                    {"value": "war_conflict", "label": "战争冲突", "children": null},
-                                    {"value": "other_political", "label": "其他政治事件", "children": null}
+                                    {"value": "election", "label": "选举事件", "children": None},
+                                    {"value": "legislation", "label": "立法事件", "children": None},
+                                    {"value": "policy_change", "label": "政策变动", "children": None},
+                                    {"value": "diplomatic_event", "label": "外交事件", "children": None},
+                                    {"value": "political_scandal", "label": "政治丑闻", "children": None},
+                                    {"value": "protest", "label": "抗议示威", "children": None},
+                                    {"value": "coup", "label": "政变事件", "children": None},
+                                    {"value": "war_conflict", "label": "战争冲突", "children": None},
+                                    {"value": "other_political", "label": "其他政治事件", "children": None}
                                 ],
                                 "social_subtypes": [
-                                    {"value": "public_security", "label": "公共安全事件", "children": null},
-                                    {"value": "mass_incident", "label": "群体性事件", "children": null},
-                                    {"value": "food_safety", "label": "食品安全事件", "children": null},
-                                    {"value": "product_safety", "label": "产品安全事件", "children": null},
-                                    {"value": "price_fluctuation", "label": "物价波动", "children": null},
-                                    {"value": "scam", "label": "诈骗事件", "children": null},
-                                    {"value": "discrimination", "label": "歧视事件", "children": null},
-                                    {"value": "charity_event", "label": "慈善公益", "children": null},
-                                    {"value": "other_social", "label": "其他社会事件", "children": null}
+                                    {"value": "public_security", "label": "公共安全事件", "children": None},
+                                    {"value": "mass_incident", "label": "群体性事�?, "children": None},
+                                    {"value": "food_safety", "label": "食品安全事件", "children": None},
+                                    {"value": "product_safety", "label": "产品安全事件", "children": None},
+                                    {"value": "price_fluctuation", "label": "物价波动", "children": None},
+                                    {"value": "scam", "label": "诈骗事件", "children": None},
+                                    {"value": "discrimination", "label": "歧视事件", "children": None},
+                                    {"value": "charity_event", "label": "慈善公益", "children": None},
+                                    {"value": "other_social", "label": "其他社会事件", "children": None}
                                 ],
                                 "sports_subtypes": [
                                     {"value": "competition", "label": "赛事事件", "children": "competition_detail"},
-                                    {"value": "athlete_event", "label": "运动员事件", "children": null},
-                                    {"value": "referee_controversy", "label": "裁判争议", "children": null},
-                                    {"value": "doping_scandal", "label": "兴奋剂丑闻", "children": null},
-                                    {"value": "transfer", "label": "转会事件", "children": null},
-                                    {"value": "injury", "label": "伤病事件", "children": null},
-                                    {"value": "other_sports", "label": "其他体育事件", "children": null}
+                                    {"value": "athlete_event", "label": "运动员事�?, "children": None},
+                                    {"value": "referee_controversy", "label": "裁判争议", "children": None},
+                                    {"value": "doping_scandal", "label": "兴奋剂丑�?, "children": None},
+                                    {"value": "transfer", "label": "转会事件", "children": None},
+                                    {"value": "injury", "label": "伤病事件", "children": None},
+                                    {"value": "other_sports", "label": "其他体育事件", "children": None}
                                 ],
                                 "entertainment_subtypes": [
-                                    {"value": "celebrity_scandal", "label": "明星绯闻", "children": null},
-                                    {"value": "movie_release", "label": "电影上映", "children": null},
-                                    {"value": "music_release", "label": "音乐发布", "children": null},
-                                    {"value": "award_ceremony", "label": "颁奖典礼", "children": null},
-                                    {"value": "concert", "label": "演唱会/演出", "children": null},
-                                    {"value": "fashion_event", "label": "时尚活动", "children": null},
-                                    {"value": "relationship", "label": "恋爱/婚姻", "children": null},
-                                    {"value": "divorce", "label": "离婚事件", "children": null},
-                                    {"value": "death", "label": "去世事件", "children": null},
-                                    {"value": "other_entertainment", "label": "其他娱乐事件", "children": null}
+                                    {"value": "celebrity_scandal", "label": "明星绯闻", "children": None},
+                                    {"value": "movie_release", "label": "电影上映", "children": None},
+                                    {"value": "music_release", "label": "音乐发布", "children": None},
+                                    {"value": "award_ceremony", "label": "颁奖典礼", "children": None},
+                                    {"value": "concert", "label": "演唱�?演出", "children": None},
+                                    {"value": "fashion_event", "label": "时尚活动", "children": None},
+                                    {"value": "relationship", "label": "恋爱/婚姻", "children": None},
+                                    {"value": "divorce", "label": "离婚事件", "children": None},
+                                    {"value": "death", "label": "去世事件", "children": None},
+                                    {"value": "other_entertainment", "label": "其他娱乐事件", "children": None}
                                 ],
                                 "tech_subtypes": [
-                                    {"value": "breakthrough", "label": "技术突破", "children": null},
-                                    {"value": "product_launch", "label": "产品发布", "children": null},
-                                    {"value": "security_vulnerability", "label": "安全漏洞", "children": null},
-                                    {"value": "data_breach", "label": "数据泄露", "children": null},
-                                    {"value": "ai_ethics", "label": "AI伦理事件", "children": null},
-                                    {"value": "patent_dispute", "label": "专利纠纷", "children": null},
-                                    {"value": "standard_setting", "label": "标准制定", "children": null},
-                                    {"value": "other_tech", "label": "其他科技事件", "children": null}
+                                    {"value": "breakthrough", "label": "技术突�?, "children": None},
+                                    {"value": "product_launch", "label": "产品发布", "children": None},
+                                    {"value": "security_vulnerability", "label": "安全漏洞", "children": None},
+                                    {"value": "data_breach", "label": "数据泄露", "children": None},
+                                    {"value": "ai_ethics", "label": "AI伦理事件", "children": None},
+                                    {"value": "patent_dispute", "label": "专利纠纷", "children": None},
+                                    {"value": "standard_setting", "label": "标准制定", "children": None},
+                                    {"value": "other_tech", "label": "其他科技事件", "children": None}
                                 ],
                                 "health_subtypes": [
-                                    {"value": "epidemic", "label": "传染病疫情", "children": null},
-                                    {"value": "food_poisoning", "label": "食物中毒", "children": null},
-                                    {"value": "medical_accident", "label": "医疗事故", "children": null},
-                                    {"value": "drug_safety", "label": "药品安全", "children": null},
-                                    {"value": "vaccine_event", "label": "疫苗事件", "children": null},
-                                    {"value": "medical_breakthrough", "label": "医学突破", "children": null},
-                                    {"value": "public_health_crisis", "label": "公共卫生危机", "children": null},
-                                    {"value": "other_health", "label": "其他医疗事件", "children": null}
+                                    {"value": "epidemic", "label": "传染病疫�?, "children": None},
+                                    {"value": "food_poisoning", "label": "食物中毒", "children": None},
+                                    {"value": "medical_accident", "label": "医疗事故", "children": None},
+                                    {"value": "drug_safety", "label": "药品安全", "children": None},
+                                    {"value": "vaccine_event", "label": "疫苗事件", "children": None},
+                                    {"value": "medical_breakthrough", "label": "医学突破", "children": None},
+                                    {"value": "public_health_crisis", "label": "公共卫生危机", "children": None},
+                                    {"value": "other_health", "label": "其他医疗事件", "children": None}
                                 ],
                                 "education_subtypes": [
-                                    {"value": "exam_event", "label": "考试事件", "children": null},
-                                    {"value": "admission", "label": "招生事件", "children": null},
-                                    {"value": "campus_violence", "label": "校园暴力", "children": null},
-                                    {"value": "teacher_student_conflict", "label": "师生冲突", "children": null},
-                                    {"value": "education_reform", "label": "教育改革", "children": null},
-                                    {"value": "tuition_issue", "label": "学费问题", "children": null},
-                                    {"value": "other_education", "label": "其他教育事件", "children": null}
+                                    {"value": "exam_event", "label": "考试事件", "children": None},
+                                    {"value": "admission", "label": "招生事件", "children": None},
+                                    {"value": "campus_violence", "label": "校园暴力", "children": None},
+                                    {"value": "teacher_student_conflict", "label": "师生冲突", "children": None},
+                                    {"value": "education_reform", "label": "教育改革", "children": None},
+                                    {"value": "tuition_issue", "label": "学费问题", "children": None},
+                                    {"value": "other_education", "label": "其他教育事件", "children": None}
                                 ],
                                 "environment_subtypes": [
                                     {"value": "pollution", "label": "环境污染", "children": "pollution_detail"},
-                                    {"value": "climate_event", "label": "气候事件", "children": null},
-                                    {"value": "resource_depletion", "label": "资源枯竭", "children": null},
-                                    {"value": "biodiversity_loss", "label": "生物多样性丧失", "children": null},
-                                    {"value": "environmental_protest", "label": "环保抗议", "children": null},
-                                    {"value": "energy_transition", "label": "能源转型", "children": null},
-                                    {"value": "other_environment", "label": "其他环境事件", "children": null}
+                                    {"value": "climate_event", "label": "气候事�?, "children": None},
+                                    {"value": "resource_depletion", "label": "资源枯竭", "children": None},
+                                    {"value": "biodiversity_loss", "label": "生物多样性丧�?, "children": None},
+                                    {"value": "environmental_protest", "label": "环保抗议", "children": None},
+                                    {"value": "energy_transition", "label": "能源转型", "children": None},
+                                    {"value": "other_environment", "label": "其他环境事件", "children": None}
                                 ],
                                 "transport_subtypes": [
-                                    {"value": "traffic_jam", "label": "交通拥堵", "children": null},
-                                    {"value": "flight_delay", "label": "航班延误", "children": null},
-                                    {"value": "train_delay", "label": "列车延误", "children": null},
-                                    {"value": "subway_incident", "label": "地铁事件", "children": null},
-                                    {"value": "road_closure", "label": "道路封闭", "children": null},
-                                    {"value": "other_transport", "label": "其他交通事件", "children": null}
+                                    {"value": "traffic_jam", "label": "交通拥�?, "children": None},
+                                    {"value": "flight_delay", "label": "航班延误", "children": None},
+                                    {"value": "train_delay", "label": "列车延误", "children": None},
+                                    {"value": "subway_incident", "label": "地铁事件", "children": None},
+                                    {"value": "road_closure", "label": "道路封闭", "children": None},
+                                    {"value": "other_transport", "label": "其他交通事�?, "children": None}
                                 ],
                                 "financial_subtypes": [
-                                    {"value": "market_crash", "label": "股市崩盘", "children": null},
-                                    {"value": "bank_run", "label": "银行挤兑", "children": null},
-                                    {"value": "currency_crisis", "label": "货币危机", "children": null},
-                                    {"value": "inflation_surge", "label": "通胀飙升", "children": null},
-                                    {"value": "interest_rate_change", "label": "利率变动", "children": null},
-                                    {"value": "financial_fraud", "label": "金融诈骗", "children": null},
-                                    {"value": "other_financial", "label": "其他金融事件", "children": null}
+                                    {"value": "market_crash", "label": "股市崩盘", "children": None},
+                                    {"value": "bank_run", "label": "银行挤兑", "children": None},
+                                    {"value": "currency_crisis", "label": "货币危机", "children": None},
+                                    {"value": "inflation_surge", "label": "通胀飙升", "children": None},
+                                    {"value": "interest_rate_change", "label": "利率变动", "children": None},
+                                    {"value": "financial_fraud", "label": "金融诈骗", "children": None},
+                                    {"value": "other_financial", "label": "其他金融事件", "children": None}
                                 ],
                                 "cultural_subtypes": [
-                                    {"value": "cultural_festival", "label": "文化节日", "children": null},
-                                    {"value": "art_exhibition", "label": "艺术展览", "children": null},
-                                    {"value": "cultural_exchange", "label": "文化交流", "children": null},
-                                    {"value": "cultural_controversy", "label": "文化争议", "children": null},
-                                    {"value": "heritage_discovery", "label": "文物发现", "children": null},
-                                    {"value": "other_cultural", "label": "其他文化事件", "children": null}
+                                    {"value": "cultural_festival", "label": "文化节日", "children": None},
+                                    {"value": "art_exhibition", "label": "艺术展览", "children": None},
+                                    {"value": "cultural_exchange", "label": "文化交流", "children": None},
+                                    {"value": "cultural_controversy", "label": "文化争议", "children": None},
+                                    {"value": "heritage_discovery", "label": "文物发现", "children": None},
+                                    {"value": "other_cultural", "label": "其他文化事件", "children": None}
                                 ],
                                 "natural_subtypes": [
-                                    {"value": "earthquake", "label": "地震", "children": null},
-                                    {"value": "typhoon", "label": "台风/飓风", "children": null},
-                                    {"value": "flood", "label": "洪水", "children": null},
-                                    {"value": "drought", "label": "干旱", "children": null},
-                                    {"value": "landslide", "label": "山体滑坡", "children": null},
-                                    {"value": "tsunami", "label": "海啸", "children": null},
-                                    {"value": "volcanic_eruption", "label": "火山喷发", "children": null},
-                                    {"value": "tornado", "label": "龙卷风", "children": null},
-                                    {"value": "hailstorm", "label": "冰雹", "children": null},
-                                    {"value": "blizzard", "label": "暴雪", "children": null},
-                                    {"value": "heatwave", "label": "高温热浪", "children": null},
-                                    {"value": "cold_wave", "label": "寒潮", "children": null},
-                                    {"value": "other_natural", "label": "其他自然灾害", "children": null}
+                                    {"value": "earthquake", "label": "地震", "children": None},
+                                    {"value": "typhoon", "label": "台风/飓风", "children": None},
+                                    {"value": "flood", "label": "洪水", "children": None},
+                                    {"value": "drought", "label": "干旱", "children": None},
+                                    {"value": "landslide", "label": "山体滑坡", "children": None},
+                                    {"value": "tsunami", "label": "海啸", "children": None},
+                                    {"value": "volcanic_eruption", "label": "火山喷发", "children": None},
+                                    {"value": "tornado", "label": "龙卷�?, "children": None},
+                                    {"value": "hailstorm", "label": "冰雹", "children": None},
+                                    {"value": "blizzard", "label": "暴雪", "children": None},
+                                    {"value": "heatwave", "label": "高温热浪", "children": None},
+                                    {"value": "cold_wave", "label": "寒潮", "children": None},
+                                    {"value": "other_natural", "label": "其他自然灾害", "children": None}
                                 ],
                                 "other_subtypes": [
-                                    {"value": "unknown", "label": "未知类型", "children": null},
-                                    {"value": "hybrid", "label": "混合型事件", "children": null}
+                                    {"value": "unknown", "label": "未知类型", "children": None},
+                                    {"value": "hybrid", "label": "混合型事�?, "children": None}
                                 ]
                             }
                         },
@@ -773,14 +775,14 @@ EVENT_ATTRIBUTE_SCHEMA = {
                                 "traffic_detail": [
                                     {"value": "car_accident", "label": "汽车事故"},
                                     {"value": "truck_accident", "label": "货车事故"},
-                                    {"value": "bus_accident", "label": "公交车事故"},
+                                    {"value": "bus_accident", "label": "公交车事�?},
                                     {"value": "train_accident", "label": "火车事故"},
                                     {"value": "plane_crash", "label": "飞机失事"},
                                     {"value": "ship_accident", "label": "船舶事故"},
-                                    {"value": "motorcycle_accident", "label": "摩托车事故"},
-                                    {"value": "bicycle_accident", "label": "自行车事故"},
+                                    {"value": "motorcycle_accident", "label": "摩托车事�?},
+                                    {"value": "bicycle_accident", "label": "自行车事�?},
                                     {"value": "pedestrian_accident", "label": "行人事故"},
-                                    {"value": "other_traffic", "label": "其他交通事故"}
+                                    {"value": "other_traffic", "label": "其他交通事�?}
                                 ],
                                 "industrial_detail": [
                                     {"value": "machine_accident", "label": "机械事故"},
@@ -801,13 +803,13 @@ EVENT_ATTRIBUTE_SCHEMA = {
                                     {"value": "other_fire", "label": "其他火灾"}
                                 ],
                                 "violent_detail": [
-                                    {"value": "murder", "label": "故意杀人"},
+                                    {"value": "murder", "label": "故意杀�?},
                                     {"value": "assault", "label": "故意伤害"},
                                     {"value": "robbery", "label": "抢劫"},
                                     {"value": "rape", "label": "强奸"},
                                     {"value": "kidnapping", "label": "绑架"},
                                     {"value": "domestic_violence", "label": "家庭暴力"},
-                                    {"value": "terrorism", "label": "恐怖主义"},
+                                    {"value": "terrorism", "label": "恐怖主�?},
                                     {"value": "other_violent", "label": "其他暴力犯罪"}
                                 ],
                                 "property_detail": [
@@ -840,19 +842,19 @@ EVENT_ATTRIBUTE_SCHEMA = {
                                 "competition_detail": [
                                     {"value": "championship", "label": "冠军争夺"},
                                     {"value": "upset", "label": "爆冷"},
-                                    {"value": "record_breaking", "label": "破纪录"},
+                                    {"value": "record_breaking", "label": "破纪�?},
                                     {"value": "controversial_decision", "label": "争议判罚"},
                                     {"value": "injury_incident", "label": "伤病事件"},
                                     {"value": "other_competition", "label": "其他赛事事件"}
                                 ],
                                 "pollution_detail": [
                                     {"value": "air_pollution", "label": "空气污染"},
-                                    {"value": "water_pollution", "label": "水污染"},
+                                    {"value": "water_pollution", "label": "水污�?},
                                     {"value": "soil_pollution", "label": "土壤污染"},
                                     {"value": "noise_pollution", "label": "噪音污染"},
-                                    {"value": "light_pollution", "label": "光污染"},
+                                    {"value": "light_pollution", "label": "光污�?},
                                     {"value": "plastic_pollution", "label": "塑料污染"},
-                                    {"value": "nuclear_pollution", "label": "核污染"},
+                                    {"value": "nuclear_pollution", "label": "核污�?},
                                     {"value": "other_pollution", "label": "其他污染"}
                                 ]
                             },
@@ -882,18 +884,18 @@ EVENT_ATTRIBUTE_SCHEMA = {
                         {"value": "law", "label": "法律"},
                         {"value": "religion", "label": "宗教"},
                         {"value": "international", "label": "国际关系"},
-                        {"value": "cross_domain", "label": "跨领域"}
+                        {"value": "cross_domain", "label": "跨领�?}
                     ]
                 },
                 {
                     "id": "event_severity",
                     "name": "事件严重程度",
                     "type": "select",
-                    "description": "事件的严重程度等级",
+                    "description": "事件的严重程度等�?,
                     "required": False,
                     "options": [
                         {"value": "trivial", "label": "轻微"},
-                        {"value": "minor", "label": "一般"},
+                        {"value": "minor", "label": "一�?},
                         {"value": "moderate", "label": "中等"},
                         {"value": "severe", "label": "严重"},
                         {"value": "critical", "label": "极其严重"}
@@ -901,34 +903,34 @@ EVENT_ATTRIBUTE_SCHEMA = {
                 },
                 {
                     "id": "event_urgency",
-                    "name": "事件紧急程度",
+                    "name": "事件紧急程�?,
                     "type": "select",
-                    "description": "事件的紧急程度等级",
+                    "description": "事件的紧急程度等�?,
                     "required": False,
                     "options": [
-                        {"value": "low", "label": "低"},
-                        {"value": "medium", "label": "中"},
-                        {"value": "high", "label": "高"},
-                        {"value": "critical", "label": "紧急"}
+                        {"value": "low", "label": "�?},
+                        {"value": "medium", "label": "�?},
+                        {"value": "high", "label": "�?},
+                        {"value": "critical", "label": "紧�?}
                     ]
                 },
                 {
                     "id": "event_scale",
                     "name": "事件规模",
                     "type": "cascading_select",
-                    "description": "事件的影响范围",
+                    "description": "事件的影响范�?,
                     "required": False,
                     "cascade_levels": [
                         {
                             "level": 1,
                             "name": "影响范围",
                             "options": [
-                                {"value": "individual", "label": "个体影响", "children": null},
+                                {"value": "individual", "label": "个体影响", "children": None},
                                 {"value": "local", "label": "地方影响", "children": "local_detail"},
-                                {"value": "regional", "label": "区域影响", "children": null},
-                                {"value": "national", "label": "全国影响", "children": null},
-                                {"value": "international", "label": "国际影响", "children": null},
-                                {"value": "global", "label": "全球影响", "children": null}
+                                {"value": "regional", "label": "区域影响", "children": None},
+                                {"value": "national", "label": "全国影响", "children": None},
+                                {"value": "international", "label": "国际影响", "children": None},
+                                {"value": "global", "label": "全球影响", "children": None}
                             ]
                         },
                         {
@@ -949,22 +951,22 @@ EVENT_ATTRIBUTE_SCHEMA = {
                     "id": "event_frequency",
                     "name": "事件频率",
                     "type": "select",
-                    "description": "事件发生的频率",
+                    "description": "事件发生的频�?,
                     "required": False,
                     "options": [
                         {"value": "unique", "label": "罕见/首次"},
                         {"value": "rare", "label": "偶发"},
                         {"value": "occasional", "label": "时有发生"},
                         {"value": "frequent", "label": "频繁发生"},
-                        {"value": "recurring", "label": "周期性发生"},
+                        {"value": "recurring", "label": "周期性发�?},
                         {"value": "chronic", "label": "长期持续"}
                     ]
                 },
                 {
                     "id": "event_typicality",
-                    "name": "事件典型性",
+                    "name": "事件典型�?,
                     "type": "slider",
-                    "description": "事件的典型程度 (0-1)",
+                    "description": "事件的典型程�?(0-1)",
                     "required": False,
                     "min_value": 0,
                     "max_value": 1,
@@ -976,13 +978,13 @@ EVENT_ATTRIBUTE_SCHEMA = {
             "id": "causality_info",
             "name": "因果关系属性类",
             "icon": "🔗",
-            "description": "事件的因果关系相关属性",
+            "description": "事件的因果关系相关属�?,
             "attributes": [
                 {
                     "id": "direct_causes",
                     "name": "直接原因",
                     "type": "entity_list",
-                    "description": "导致事件发生的直接原因",
+                    "description": "导致事件发生的直接原�?,
                     "required": False,
                     "support_selection": True,
                     "entity_fields": [
@@ -994,25 +996,25 @@ EVENT_ATTRIBUTE_SCHEMA = {
                             {"value": "social_factor", "label": "社会因素"},
                             {"value": "economic_factor", "label": "经济因素"},
                             {"value": "political_factor", "label": "政治因素"},
-                            {"value": "technical_factor", "label": "技术因素"},
+                            {"value": "technical_factor", "label": "技术因�?},
                             {"value": "unknown", "label": "未知原因"}
                         ]},
-                        {"id": "confidence", "name": "置信度", "type": "slider", "required": False}
+                        {"id": "confidence", "name": "置信�?, "type": "slider", "required": False}
                     ]
                 },
                 {
                     "id": "root_causes",
                     "name": "根本原因",
                     "type": "entity_list",
-                    "description": "导致事件发生的根本原因",
+                    "description": "导致事件发生的根本原�?,
                     "required": False,
                     "support_selection": True,
                     "entity_fields": [
                         {"id": "description", "name": "原因描述", "type": "textarea", "required": True},
                         {"id": "analysis_method", "name": "分析方法", "type": "select", "required": False, "options": [
                             {"value": "5_whys", "label": "5为什么分析法"},
-                            {"value": "fishbone", "label": "鱼骨图"},
-                            {"value": "fault_tree", "label": "故障树分析"},
+                            {"value": "fishbone", "label": "鱼骨�?},
+                            {"value": "fault_tree", "label": "故障树分�?},
                             {"value": "expert_opinion", "label": "专家判断"},
                             {"value": "data_analysis", "label": "数据分析"},
                             {"value": "other", "label": "其他方法"}
@@ -1023,7 +1025,7 @@ EVENT_ATTRIBUTE_SCHEMA = {
                     "id": "triggering_factors",
                     "name": "触发因素",
                     "type": "entity_list",
-                    "description": "触发事件的具体因素",
+                    "description": "触发事件的具体因�?,
                     "required": False,
                     "support_selection": True,
                     "entity_fields": [
@@ -1035,7 +1037,7 @@ EVENT_ATTRIBUTE_SCHEMA = {
                     "id": "direct_results",
                     "name": "直接结果",
                     "type": "entity_list",
-                    "description": "事件导致的直接结果",
+                    "description": "事件导致的直接结�?,
                     "required": False,
                     "support_selection": True,
                     "entity_fields": [
@@ -1044,7 +1046,7 @@ EVENT_ATTRIBUTE_SCHEMA = {
                             {"value": "minor", "label": "轻微影响"},
                             {"value": "moderate", "label": "中等影响"},
                             {"value": "severe", "label": "严重影响"},
-                            {"value": "catastrophic", "label": "灾难性影响"}
+                            {"value": "catastrophic", "label": "灾难性影�?}
                         ]},
                         {"id": "timeframe", "name": "影响时间范围", "type": "select", "required": False, "options": [
                             {"value": "immediate", "label": "即时影响"},
@@ -1058,20 +1060,20 @@ EVENT_ATTRIBUTE_SCHEMA = {
                     "id": "indirect_results",
                     "name": "间接结果",
                     "type": "entity_list",
-                    "description": "事件导致的间接结果",
+                    "description": "事件导致的间接结�?,
                     "required": False,
                     "support_selection": True,
                     "entity_fields": [
                         {"id": "description", "name": "结果描述", "type": "textarea", "required": True},
-                        {"id": "chain_length", "name": "传导链长度", "type": "number", "required": False},
+                        {"id": "chain_length", "name": "传导链长�?, "type": "number", "required": False},
                         {"id": "mediating_factor", "name": "中介因素", "type": "text", "required": False}
                     ]
                 },
                 {
                     "id": "causality_confidence",
-                    "name": "因果置信度",
+                    "name": "因果置信�?,
                     "type": "slider",
-                    "description": "因果关系的置信程度 (0-1)",
+                    "description": "因果关系的置信程�?(0-1)",
                     "required": False,
                     "min_value": 0,
                     "max_value": 1,
@@ -1081,7 +1083,7 @@ EVENT_ATTRIBUTE_SCHEMA = {
                     "id": "causality_type",
                     "name": "因果关系类型",
                     "type": "tag_select",
-                    "description": "因果关系的类型",
+                    "description": "因果关系的类�?,
                     "required": False,
                     "multi_select": True,
                     "options": [
@@ -1103,7 +1105,7 @@ EVENT_ATTRIBUTE_SCHEMA = {
             "id": "sentiment_info",
             "name": "情感倾向属性类",
             "icon": "💭",
-            "description": "事件的情感倾向相关属性",
+            "description": "事件的情感倾向相关属�?,
             "attributes": [
                 {
                     "id": "overall_sentiment",
@@ -1115,16 +1117,16 @@ EVENT_ATTRIBUTE_SCHEMA = {
                     "options": [
                         {"value": "positive", "label": "正面"},
                         {"value": "negative", "label": "负面"},
-                        {"value": "neutral", "label": "中性"},
+                        {"value": "neutral", "label": "中�?},
                         {"value": "mixed", "label": "混合"},
-                        {"value": "controversial", "label": "争议性"}
+                        {"value": "controversial", "label": "争议�?}
                     ]
                 },
                 {
                     "id": "sentiment_intensity",
                     "name": "情感强度",
                     "type": "slider",
-                    "description": "情感表达的强度 (0-1)",
+                    "description": "情感表达的强�?(0-1)",
                     "required": False,
                     "min_value": 0,
                     "max_value": 1,
@@ -1134,7 +1136,7 @@ EVENT_ATTRIBUTE_SCHEMA = {
                     "id": "sentiment_subject",
                     "name": "情感主体",
                     "type": "entity_list",
-                    "description": "情感所指向的主体",
+                    "description": "情感所指向的主�?,
                     "required": False,
                     "support_selection": True,
                     "entity_fields": [
@@ -1142,9 +1144,9 @@ EVENT_ATTRIBUTE_SCHEMA = {
                         {"id": "sentiment", "name": "情感倾向", "type": "select", "required": True, "options": [
                             {"value": "positive", "label": "正面"},
                             {"value": "negative", "label": "负面"},
-                            {"value": "neutral", "label": "中性"},
+                            {"value": "neutral", "label": "中�?},
                             {"value": "sympathy", "label": "同情"},
-                            {"value": "anger", "label": "愤怒"},
+                            {"value": "anger", "label": "愤�?},
                             {"value": "fear", "label": "恐惧"},
                             {"value": "joy", "label": "喜悦"},
                             {"value": "sadness", "label": "悲伤"},
@@ -1158,7 +1160,7 @@ EVENT_ATTRIBUTE_SCHEMA = {
                     "id": "sentiment_sources",
                     "name": "情感来源",
                     "type": "tag_select",
-                    "description": "情感表达的来源",
+                    "description": "情感表达的来�?,
                     "required": False,
                     "multi_select": True,
                     "options": [
@@ -1175,13 +1177,13 @@ EVENT_ATTRIBUTE_SCHEMA = {
                     "id": "sentiment_evolution",
                     "name": "情感演变",
                     "type": "tag_select",
-                    "description": "情感态度的演变趋势",
+                    "description": "情感态度的演变趋�?,
                     "required": False,
                     "multi_select": True,
                     "options": [
                         {"value": "stable", "label": "保持稳定"},
                         {"value": "polarizing", "label": "日趋分化"},
-                        {"value": "converging", "label": "趋于一致"},
+                        {"value": "converging", "label": "趋于一�?},
                         {"value": "shifting_positive", "label": "转向正面"},
                         {"value": "shifting_negative", "label": "转向负面"},
                         {"value": "intensifying", "label": "情感强化"},
@@ -1212,26 +1214,26 @@ EVENT_ATTRIBUTE_SCHEMA = {
             "id": "source_info",
             "name": "来源可信度属性类",
             "icon": "📰",
-            "description": "事件来源可信度相关属性",
+            "description": "事件来源可信度相关属�?,
             "attributes": [
                 {
                     "id": "source_type",
                     "name": "来源类型",
                     "type": "cascading_select",
-                    "description": "信息来源的类型",
+                    "description": "信息来源的类�?,
                     "required": False,
                     "cascade_levels": [
                         {
                             "level": 1,
-                            "name": "一级分类",
+                            "name": "一级分�?,
                             "options": [
                                 {"value": "official", "label": "官方来源", "children": "official_detail"},
                                 {"value": "media", "label": "媒体来源", "children": "media_detail"},
                                 {"value": "social", "label": "社交媒体", "children": "social_detail"},
-                                {"value": "personal", "label": "个人来源", "children": null},
-                                {"value": "anonymous", "label": "匿名来源", "children": null},
-                                {"value": "multiple", "label": "多源信息", "children": null},
-                                {"value": "unknown", "label": "来源未知", "children": null}
+                                {"value": "personal", "label": "个人来源", "children": None},
+                                {"value": "anonymous", "label": "匿名来源", "children": None},
+                                {"value": "multiple", "label": "多源信息", "children": None},
+                                {"value": "unknown", "label": "来源未知", "children": None}
                             ]
                         },
                         {
@@ -1260,10 +1262,10 @@ EVENT_ATTRIBUTE_SCHEMA = {
                                     {"value": "weibo", "label": "微博"},
                                     {"value": "wechat", "label": "微信"},
                                     {"value": "douyin", "label": "抖音"},
-                                    {"value": "xiaohongshu", "label": "小红书"},
+                                    {"value": "xiaohongshu", "label": "小红�?},
                                     {"value": "zhihu", "label": "知乎"},
                                     {"value": "tieba", "label": "贴吧"},
-                                    {"value": "bilibili", "label": "B站"},
+                                    {"value": "bilibili", "label": "B�?},
                                     {"value": "other_social", "label": "其他社交平台"}
                                 ]
                             },
@@ -1273,24 +1275,24 @@ EVENT_ATTRIBUTE_SCHEMA = {
                 },
                 {
                     "id": "source_authority",
-                    "name": "来源权威性",
+                    "name": "来源权威�?,
                     "type": "select",
-                    "description": "信息来源的权威程度",
+                    "description": "信息来源的权威程�?,
                     "required": False,
                     "options": [
-                        {"value": "extremely_high", "label": "极高权威性"},
-                        {"value": "high", "label": "高权威性"},
-                        {"value": "medium", "label": "中等权威性"},
-                        {"value": "low", "label": "低权威性"},
-                        {"value": "very_low", "label": "极低权威性"},
-                        {"value": "unknown", "label": "权威性未知"}
+                        {"value": "extremely_high", "label": "极高权威�?},
+                        {"value": "high", "label": "高权威�?},
+                        {"value": "medium", "label": "中等权威�?},
+                        {"value": "low", "label": "低权威�?},
+                        {"value": "very_low", "label": "极低权威�?},
+                        {"value": "unknown", "label": "权威性未�?}
                     ]
                 },
                 {
                     "id": "information_accuracy",
-                    "name": "信息准确性",
+                    "name": "信息准确�?,
                     "type": "slider",
-                    "description": "信息的准确程度 (0-1)",
+                    "description": "信息的准确程�?(0-1)",
                     "required": False,
                     "min_value": 0,
                     "max_value": 1,
@@ -1298,9 +1300,9 @@ EVENT_ATTRIBUTE_SCHEMA = {
                 },
                 {
                     "id": "information_timeliness",
-                    "name": "信息时效性",
+                    "name": "信息时效�?,
                     "type": "select",
-                    "description": "信息的时效程度",
+                    "description": "信息的时效程�?,
                     "required": False,
                     "options": [
                         {"value": "real_time", "label": "实时报道"},
@@ -1313,9 +1315,9 @@ EVENT_ATTRIBUTE_SCHEMA = {
                 },
                 {
                     "id": "information_completeness",
-                    "name": "信息完整性",
+                    "name": "信息完整�?,
                     "type": "select",
-                    "description": "信息的完整程度",
+                    "description": "信息的完整程�?,
                     "required": False,
                     "options": [
                         {"value": "complete", "label": "信息完整"},
@@ -1327,9 +1329,9 @@ EVENT_ATTRIBUTE_SCHEMA = {
                 },
                 {
                     "id": "source_reliability_score",
-                    "name": "来源可靠性评分",
+                    "name": "来源可靠性评�?,
                     "type": "slider",
-                    "description": "信息来源的可靠性评分 (0-1)",
+                    "description": "信息来源的可靠性评�?(0-1)",
                     "required": False,
                     "min_value": 0,
                     "max_value": 1,
@@ -1337,9 +1339,9 @@ EVENT_ATTRIBUTE_SCHEMA = {
                 },
                 {
                     "id": "source_verification_status",
-                    "name": "来源验证状态",
+                    "name": "来源验证状�?,
                     "type": "tag_select",
-                    "description": "信息来源的验证状态",
+                    "description": "信息来源的验证状�?,
                     "required": False,
                     "multi_select": True,
                     "options": [
@@ -1348,9 +1350,9 @@ EVENT_ATTRIBUTE_SCHEMA = {
                         {"value": "expert_verified", "label": "专家验证"},
                         {"value": "fact_checking_verified", "label": "事实核查"},
                         {"value": "partially_verified", "label": "部分验证"},
-                        {"value": "unverified", "label": "未验证"},
+                        {"value": "unverified", "label": "未验�?},
                         {"value": "disputed", "label": "存在争议"},
-                        {"value": "debunked", "label": "已辟谣"}
+                        {"value": "debunked", "label": "已辟�?}
                     ]
                 }
             ]
@@ -1359,7 +1361,7 @@ EVENT_ATTRIBUTE_SCHEMA = {
             "id": "timeline_info",
             "name": "时间线属性类",
             "icon": "📅",
-            "description": "事件的时间线相关属性",
+            "description": "事件的时间线相关属�?,
             "attributes": [
                 {
                     "id": "event_stage",
@@ -1378,17 +1380,17 @@ EVENT_ATTRIBUTE_SCHEMA = {
                         {"value": "de_escalation", "label": "降温阶段"},
                         {"value": "resolution", "label": "解决阶段"},
                         {"value": "aftermath", "label": "后续影响"},
-                        {"value": "completed", "label": "已结束"},
-                        {"value": "ongoing", "label": "进行中"},
-                        {"value": "paused", "label": "暂停中"},
+                        {"value": "completed", "label": "已结�?},
+                        {"value": "ongoing", "label": "进行�?},
+                        {"value": "paused", "label": "暂停�?},
                         {"value": "unknown", "label": "阶段未知"}
                     ]
                 },
                 {
                     "id": "key_time_points",
-                    "name": "关键时间点",
+                    "name": "关键时间�?,
                     "type": "entity_list",
-                    "description": "事件发展中的关键时间点",
+                    "description": "事件发展中的关键时间�?,
                     "required": False,
                     "support_selection": True,
                     "entity_fields": [
@@ -1418,7 +1420,7 @@ EVENT_ATTRIBUTE_SCHEMA = {
                             {"value": "precondition", "label": "前置条件"},
                             {"value": "warning", "label": "预警信号"}
                         ]},
-                        {"id": "time_offset", "name": "时间差", "type": "text", "required": False}
+                        {"id": "time_offset", "name": "时间�?, "type": "text", "required": False}
                     ]
                 },
                 {
@@ -1459,21 +1461,21 @@ EVENT_ATTRIBUTE_SCHEMA = {
                 },
                 {
                     "id": "timeline_completeness",
-                    "name": "时间线完整性",
+                    "name": "时间线完整�?,
                     "type": "select",
                     "description": "事件时间线的完整程度",
                     "required": False,
                     "options": [
-                        {"value": "complete", "label": "时间线完整"},
+                        {"value": "complete", "label": "时间线完�?},
                         {"value": "mostly_complete", "label": "基本完整"},
                         {"value": "partial", "label": "部分完整"},
                         {"value": "fragmented", "label": "零散破碎"},
-                        {"value": "very_incomplete", "label": "严重不完整"}
+                        {"value": "very_incomplete", "label": "严重不完�?}
                     ]
                 },
                 {
                     "id": "time_uncertainty_notes",
-                    "name": "时间不确定性说明",
+                    "name": "时间不确定性说�?,
                     "type": "textarea",
                     "description": "关于时间不确定性的额外说明",
                     "required": False
@@ -1484,13 +1486,13 @@ EVENT_ATTRIBUTE_SCHEMA = {
             "id": "context_info",
             "name": "上下文关联属性类",
             "icon": "🔍",
-            "description": "事件的上下文关联相关属性",
+            "description": "事件的上下文关联相关属�?,
             "attributes": [
                 {
                     "id": "related_events",
                     "name": "相关事件",
                     "type": "entity_list",
-                    "description": "与当前事件相关联的其他事件",
+                    "description": "与当前事件相关联的其他事�?,
                     "required": False,
                     "support_selection": True,
                     "entity_fields": [
@@ -1500,7 +1502,7 @@ EVENT_ATTRIBUTE_SCHEMA = {
                             {"value": "contrast", "label": "对比事件"},
                             {"value": "precedent", "label": "先例事件"},
                             {"value": "analogous", "label": "类比事件"},
-                            {"value": "causal_chain", "label": "因果链"},
+                            {"value": "causal_chain", "label": "因果�?},
                             {"value": "common_cause", "label": "共因事件"},
                             {"value": "common_effect", "label": "共果事件"}
                         ]},
@@ -1511,7 +1513,7 @@ EVENT_ATTRIBUTE_SCHEMA = {
                     "id": "topic_tags",
                     "name": "主题标签",
                     "type": "tag_select",
-                    "description": "事件的主题标签",
+                    "description": "事件的主题标�?,
                     "required": False,
                     "support_selection": True,
                     "multi_select": True,
@@ -1520,17 +1522,17 @@ EVENT_ATTRIBUTE_SCHEMA = {
                         {"value": "hot_topic", "label": "热点话题"},
                         {"value": "breaking_news", "label": "突发新闻"},
                         {"value": "sensitive_topic", "label": "敏感话题"},
-                        {"value": "controversial", "label": "争议性话题"},
+                        {"value": "controversial", "label": "争议性话�?},
                         {"value": "long_term", "label": "长期话题"},
                         {"value": "emerging", "label": "新兴话题"},
                         {"value": "declining", "label": "衰退话题"},
-                        {"value": "recurring", "label": "周期性话题"},
-                        {"value": "seasonal", "label": "季节性话题"}
+                        {"value": "recurring", "label": "周期性话�?},
+                        {"value": "seasonal", "label": "季节性话�?}
                     ]
                 },
                 {
                     "id": "keywords",
-                    "name": "关键词",
+                    "name": "关键�?,
                     "type": "tag_select",
                     "description": "事件的关键词",
                     "required": False,
@@ -1543,7 +1545,7 @@ EVENT_ATTRIBUTE_SCHEMA = {
                     "id": "industry_related",
                     "name": "涉及行业",
                     "type": "tag_select",
-                    "description": "事件涉及的行业领域",
+                    "description": "事件涉及的行业领�?,
                     "required": False,
                     "multi_select": True,
                     "options": [
@@ -1554,10 +1556,10 @@ EVENT_ATTRIBUTE_SCHEMA = {
                         {"value": "retail", "label": "零售"},
                         {"value": "manufacturing", "label": "制造业"},
                         {"value": "energy", "label": "能源"},
-                        {"value": "transportation", "label": "交通"},
+                        {"value": "transportation", "label": "交�?},
                         {"value": "entertainment", "label": "娱乐"},
                         {"value": "media", "label": "媒体"},
-                        {"value": "real_estate", "label": "房地产"},
+                        {"value": "real_estate", "label": "房地�?},
                         {"value": "agriculture", "label": "农业"},
                         {"value": "military", "label": "军事"},
                         {"value": "legal", "label": "法律"},
@@ -1566,22 +1568,22 @@ EVENT_ATTRIBUTE_SCHEMA = {
                 },
                 {
                     "id": "stakeholders",
-                    "name": "利益相关方",
+                    "name": "利益相关�?,
                     "type": "entity_list",
                     "description": "事件涉及的利益相关方",
                     "required": False,
                     "entity_fields": [
                         {"id": "name", "name": "名称", "type": "text", "required": True},
                         {"id": "stake_type", "name": "利益类型", "type": "select", "required": False, "options": [
-                            {"value": "positive", "label": "受益方"},
-                            {"value": "negative", "label": "受损方"},
-                            {"value": "neutral", "label": "中立方"},
-                            {"value": "regulator", "label": "监管方"},
-                            {"value": "mediator", "label": "调解方"}
+                            {"value": "positive", "label": "受益�?},
+                            {"value": "negative", "label": "受损�?},
+                            {"value": "neutral", "label": "中立�?},
+                            {"value": "regulator", "label": "监管�?},
+                            {"value": "mediator", "label": "调解�?}
                         ]},
-                        {"id": "influence", "name": "影响力", "type": "select", "required": False, "options": [
+                        {"id": "influence", "name": "影响�?, "type": "select", "required": False, "options": [
                             {"value": "high", "label": "高影响力"},
-                            {"value": "medium", "label": "中等影响力"},
+                            {"value": "medium", "label": "中等影响�?},
                             {"value": "low", "label": "低影响力"}
                         ]}
                     ]
@@ -1595,9 +1597,9 @@ EVENT_ATTRIBUTE_SCHEMA = {
                     "options": [
                         {"value": "major", "label": "重大舆情"},
                         {"value": "significant", "label": "较大舆情"},
-                        {"value": "moderate", "label": "一般舆情"},
+                        {"value": "moderate", "label": "一般舆�?},
                         {"value": "minor", "label": "轻微舆情"},
-                        {"value": "no_impact", "label": "无明显影响"}
+                        {"value": "no_impact", "label": "无明显影�?}
                     ]
                 },
                 {
@@ -1608,17 +1610,17 @@ EVENT_ATTRIBUTE_SCHEMA = {
                     "required": False,
                     "multi_select": True,
                     "options": [
-                        {"value": "policy_change_needed", "label": "需要政策调整"},
-                        {"value": "regulation_needed", "label": "需要加强监管"},
-                        {"value": "law_amendment", "label": "需要法律修订"},
-                        {"value": "standard_setting", "label": "需要标准制定"},
-                        {"value": "awareness_raising", "label": "需要提高认知"},
-                        {"value": "no_implications", "label": "无明显政策含义"}
+                        {"value": "policy_change_needed", "label": "需要政策调�?},
+                        {"value": "regulation_needed", "label": "需要加强监�?},
+                        {"value": "law_amendment", "label": "需要法律修�?},
+                        {"value": "standard_setting", "label": "需要标准制�?},
+                        {"value": "awareness_raising", "label": "需要提高认�?},
+                        {"value": "no_implications", "label": "无明显政策含�?}
                     ]
                 },
                 {
                     "id": "context_notes",
-                    "name": "上下文备注",
+                    "name": "上下文备�?,
                     "type": "textarea",
                     "description": "关于事件上下文的额外备注",
                     "required": False
@@ -1729,3 +1731,4 @@ def get_attribute_statistics():
             for cat in EVENT_ATTRIBUTE_SCHEMA["categories"]
         ]
     }
+    
