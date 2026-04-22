@@ -101,9 +101,24 @@ EVENT_ATTRIBUTE_SCHEMA = {
                 {
                     "id": "duration",
                     "name": "持续时长",
-                    "type": "text",
+                    "type": "select",
                     "description": "事件持续的时间长度",
-                    "required": False
+                    "required": False,
+                    "options": [
+                        {"value": "seconds", "label": "数秒"},
+                        {"value": "minutes", "label": "数分钟"},
+                        {"value": "hours", "label": "数小时"},
+                        {"value": "half_day", "label": "半天"},
+                        {"value": "one_day", "label": "1天"},
+                        {"value": "few_days", "label": "数天"},
+                        {"value": "one_week", "label": "1周"},
+                        {"value": "few_weeks", "label": "数周"},
+                        {"value": "one_month", "label": "1个月"},
+                        {"value": "few_months", "label": "数月"},
+                        {"value": "years", "label": "数年"},
+                        {"value": "ongoing", "label": "持续进行中"},
+                        {"value": "unknown", "label": "未知"}
+                    ]
                 },
                 {
                     "id": "time_precision",
@@ -377,9 +392,19 @@ EVENT_ATTRIBUTE_SCHEMA = {
                 {
                     "id": "participant_count",
                     "name": "参与者人数",
-                    "type": "text",
-                    "description": "参与者的大致人数",
-                    "required": False
+                    "type": "select",
+                    "description": "参与者的大致人数范围",
+                    "required": False,
+                    "options": [
+                        {"value": "1", "label": "1人"},
+                        {"value": "2_5", "label": "2-5人"},
+                        {"value": "6_10", "label": "6-10人"},
+                        {"value": "11_50", "label": "11-50人"},
+                        {"value": "51_200", "label": "51-200人"},
+                        {"value": "201_1000", "label": "201-1000人"},
+                        {"value": "1000_plus", "label": "1000人以上"},
+                        {"value": "unknown", "label": "未知"}
+                    ]
                 },
                 {
                     "id": "key_figures",

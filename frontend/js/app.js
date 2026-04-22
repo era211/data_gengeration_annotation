@@ -1181,11 +1181,13 @@ let _eventAnnotationState = {
   schema: null,
   categories: [],
   currentCategory: 0,
+  expandedCategories: new Set([0]),
   data: {},
   selectionAnnotations: [],
   currentSelection: null,
   highlightColors: {},
   isSelectionMode: false,
+  targetAttribute: null,
 };
 
 async function renderEventAnnotation(body, item, project) {
@@ -1235,6 +1237,13 @@ async function renderEventAnnotation(body, item, project) {
           <div style="display:flex;align-items:center;justify-content:space-between;padding:12px 16px;border-bottom:1px solid var(--gray-200)">
             <div style="font-size:.9rem;font-weight:600">📄 原文内容</div>
             <div style="display:flex;gap:8px">
+              <div style="display:flex;align-items:center;gap:8px;margin-right:12px">
+                <span style="font-size:.8rem;color:var(--gray-500)">目标属性:</span>
+                <select id="quick-target-select" onchange="setQuickTarget(this.value)" style="width:auto;min-width:160px;font-size:.85rem" class="form-input">
+                  <option value="">选择目标属性</option>
+                  ${renderQuickTargetOptions()}
+                </select>
+              </div>
               <button class="btn btn-sm ${_eventAnnotationState.isSelectionMode ? 'btn-primary' : 'btn-secondary'}" 
                       id="selection-mode-btn" onclick="toggleSelectionMode()">
                 ${_eventAnnotationState.isSelectionMode ? '✏️ 标注模式' : '✏️ 开启标注'}
@@ -1256,7 +1265,7 @@ async function renderEventAnnotation(body, item, project) {
               </div>
               <div style="display:flex;align-items:center;gap:8px;margin-left:auto">
                 <div style="display:flex;flex-direction:column;gap:4px">
-                  <label style="font-size:.8rem;color:var(--gray-500)">关联到:</label>
+                  <label style="font-size:.8rem;color:var(--gray-500)">填充到:</label>
                   <div style="display:flex;gap:8px">
                     <select id="target-category-select" onchange="onTargetCategoryChange()">
                       <option value="">选择分类</option>
@@ -1269,7 +1278,7 @@ async function renderEventAnnotation(body, item, project) {
                     </select>
                   </div>
                 </div>
-                <button class="btn btn-sm btn-primary" onclick="confirmSelectionAnnotation()">✓ 确认标注</button>
+                <button class="btn btn-sm btn-primary" onclick="confirmSelectionAnnotation()">✓ 确认填充</button>
                 <button class="btn btn-sm btn-secondary" onclick="cancelSelection()">✗ 取消</button>
               </div>
             </div>
@@ -1278,19 +1287,16 @@ async function renderEventAnnotation(body, item, project) {
 
         <div class="card" style="display:flex;flex-direction:column;height:100%;overflow:hidden">
           <div style="padding:12px 16px;border-bottom:1px solid var(--gray-200)">
-            <div style="font-size:.9rem;font-weight:600;margin-bottom:12px">📋 事件属性标注</div>
-            <div class="category-tabs" id="category-tabs" style="flex-wrap:wrap;max-height:100px;overflow-y:auto">
-              ${_eventAnnotationState.categories.map((cat, idx) => `
-                <button class="category-tab ${idx === _eventAnnotationState.currentCategory ? 'active' : ''}" 
-                        onclick="switchEventCategory(${idx})" id="cat-tab-${idx}">
-                  <span class="cat-icon" style="margin-right:4px">${cat.icon || ''}</span>
-                  <span class="cat-name">${escHtml(cat.name)}</span>
-                  <span class="cat-count">${cat.attributes.length}个</span>
-                </button>
-              `).join('')}
+            <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px">
+              <div style="font-size:.9rem;font-weight:600">📋 事件属性标注</div>
+              <div style="display:flex;gap:8px">
+                <button class="btn btn-sm btn-secondary" onclick="toggleAllCategories(true)">全部展开</button>
+                <button class="btn btn-sm btn-secondary" onclick="toggleAllCategories(false)">全部收起</button>
+              </div>
             </div>
           </div>
-          <div id="category-content-area" style="flex:1;overflow-y:auto;padding:16px"></div>
+          <div id="accordion-container" style="flex:1;overflow-y:auto;padding:16px">
+          </div>
           <div style="padding:12px 16px;border-top:1px solid var(--gray-200);background:var(--gray-50)">
             <div class="form-group" style="margin-bottom:12px">
               <label style="font-size:.85rem">标注人</label>
@@ -1313,9 +1319,91 @@ async function renderEventAnnotation(body, item, project) {
   `;
 
   setupSelectionEventListeners();
-  renderEventCategoryContent();
+  renderAccordionContent();
   renderExistingSelectionAnnotations();
 }
+
+function renderQuickTargetOptions() {
+  const options = [];
+  _eventAnnotationState.categories.forEach(cat => {
+    cat.attributes.forEach(attr => {
+      if (attr.support_selection) {
+        options.push(`<option value="${cat.id}:${attr.id}">${cat.icon} ${cat.name} - ${attr.name}</option>`);
+      }
+    });
+  });
+  return options.join('');
+}
+
+window.setQuickTarget = function(value) {
+  if (value) {
+    const [catId, attrId] = value.split(':');
+    _eventAnnotationState.targetAttribute = { categoryId: catId, attributeId: attrId };
+    
+    if (!_eventAnnotationState.isSelectionMode) {
+      toggleSelectionMode();
+    }
+    
+    _eventAnnotationState.expandedCategories.add(_eventAnnotationState.categories.findIndex(c => c.id === catId));
+    renderAccordionContent();
+    toast(`目标已设为: ${_eventAnnotationState.categories.find(c => c.id === catId)?.name} - ${_eventAnnotationState.categories.find(c => c.id === catId)?.attributes.find(a => a.id === attrId)?.name}`, 'info');
+  } else {
+    _eventAnnotationState.targetAttribute = null;
+  }
+};
+
+function renderAccordionContent() {
+  const container = document.getElementById('accordion-container');
+  if (!container) return;
+
+  container.innerHTML = _eventAnnotationState.categories.map((category, catIndex) => {
+    const isExpanded = _eventAnnotationState.expandedCategories.has(catIndex);
+    const categoryData = _eventAnnotationState.data[category.id] || {};
+    const filledCount = Object.keys(categoryData).filter(k => categoryData[k] !== null && categoryData[k] !== undefined && categoryData[k] !== '').length;
+    const totalAttrs = category.attributes.length;
+
+    return `
+      <div class="accordion-item" data-category="${catIndex}">
+        <div class="accordion-header" onclick="toggleCategory(${catIndex})">
+          <div style="display:flex;align-items:center;gap:8px;flex:1">
+            <span class="accordion-icon" style="transition:transform .2s;display:inline-block;${isExpanded ? 'transform:rotate(90deg)' : ''}">▶</span>
+            <span>${category.icon || ''} ${escHtml(category.name)}</span>
+            ${filledCount > 0 ? `<span class="badge badge-primary" style="margin-left:8px;font-size:.7rem">${filledCount}/${totalAttrs}</span>` : ''}
+          </div>
+        </div>
+        <div class="accordion-content" style="display:${isExpanded ? 'block' : 'none'};padding:16px;background:var(--gray-50);border-radius:0 0 8px 8px">
+          ${renderCategoryAttributes(category, categoryData)}
+        </div>
+      </div>
+    `;
+  }).join('');
+}
+
+function renderCategoryAttributes(category, categoryData) {
+  return `
+    <div class="attribute-grid" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:12px">
+      ${category.attributes.map(attr => renderDynamicAttributeInput(category.id, attr, categoryData[attr.id])).join('')}
+    </div>
+  `;
+}
+
+window.toggleCategory = function(index) {
+  if (_eventAnnotationState.expandedCategories.has(index)) {
+    _eventAnnotationState.expandedCategories.delete(index);
+  } else {
+    _eventAnnotationState.expandedCategories.add(index);
+  }
+  renderAccordionContent();
+};
+
+window.toggleAllCategories = function(expand) {
+  if (expand) {
+    _eventAnnotationState.categories.forEach((_, i) => _eventAnnotationState.expandedCategories.add(i));
+  } else {
+    _eventAnnotationState.expandedCategories.clear();
+  }
+  renderAccordionContent();
+};
 
 function setupSelectionEventListeners() {
   const textArea = document.getElementById('selectable-text');
@@ -1367,7 +1455,45 @@ function handleTextSelection(e) {
     targetAttribute: null,
   };
 
-  showSelectionToolbar(selectedText);
+  if (_eventAnnotationState.targetAttribute) {
+    quickFillSelection(selectedText, startOffset, endOffset);
+  } else {
+    showSelectionToolbar(selectedText);
+  }
+}
+
+async function quickFillSelection(selectedText, startOffset, endOffset) {
+  const { categoryId, attributeId } = _eventAnnotationState.targetAttribute;
+  const item = _annotateState.items[_annotateState.currentIndex];
+  
+  try {
+    const annotation = await API.post('/api/event-attributes/selection-annotations', {
+      data_item_id: item.id,
+      selected_text: selectedText,
+      start_offset: startOffset,
+      end_offset: endOffset,
+      selection_mode: 'custom',
+      target_category: categoryId,
+      target_attribute: attributeId || null,
+      highlight_color: _eventAnnotationState.highlightColors[categoryId] || '#4f46e5',
+      annotator: document.getElementById('event-annotator')?.value || 'anonymous',
+    });
+
+    _eventAnnotationState.selectionAnnotations.push(annotation);
+    
+    updateCategoryDataFromSelection(categoryId, attributeId, selectedText);
+    
+    cancelSelection();
+    renderExistingSelectionAnnotations();
+    renderAccordionContent();
+    
+    const category = _eventAnnotationState.categories.find(c => c.id === categoryId);
+    const attr = category?.attributes.find(a => a.id === attributeId);
+    toast(`已填充 "${selectedText}" 到 ${category?.name} - ${attr?.name}`, 'success');
+  } catch (e) {
+    toast('填充失败: ' + e.message, 'error');
+    showSelectionToolbar(selectedText);
+  }
 }
 
 function showSelectionToolbar(selectedText) {
@@ -1449,7 +1575,7 @@ async function confirmSelectionAnnotation() {
     
     cancelSelection();
     renderExistingSelectionAnnotations();
-    renderEventCategoryContent();
+    renderAccordionContent();
     
     toast('划词标注已添加', 'success');
   } catch (e) {
@@ -1623,50 +1749,6 @@ window.deleteSelectionAnnotation = async function(annotationId, btn) {
     toast('删除失败: ' + e.message, 'error');
   }
 };
-
-function switchEventCategory(index) {
-  _eventAnnotationState.currentCategory = index;
-  document.querySelectorAll('.category-tab').forEach((tab, i) => {
-    tab.classList.toggle('active', i === index);
-  });
-  renderEventCategoryContent();
-}
-
-function renderEventCategoryContent() {
-  const area = document.getElementById('category-content-area');
-  if (!area || _eventAnnotationState.categories.length === 0) return;
-
-  const category = _eventAnnotationState.categories[_eventAnnotationState.currentCategory];
-  const categoryData = _eventAnnotationState.data[category.id] || {};
-
-  area.innerHTML = `
-    <div>
-      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:16px;padding-bottom:12px;border-bottom:1px solid var(--gray-200)">
-        <div>
-          <div style="font-size:1rem;font-weight:600;display:flex;align-items:center;gap:8px">
-            <span>${category.icon || ''}</span>
-            <span>${escHtml(category.name)}</span>
-          </div>
-          <div style="font-size:.85rem;color:var(--gray-500);margin-top:4px">
-            ${escHtml(category.description || '')} · 包含 ${category.attributes.length} 个属性
-          </div>
-        </div>
-        <div style="display:flex;gap:8px">
-          ${_eventAnnotationState.currentCategory > 0 ? `
-            <button class="btn btn-sm btn-secondary" onclick="switchEventCategory(${_eventAnnotationState.currentCategory - 1})">◀ 上一类</button>
-          ` : ''}
-          ${_eventAnnotationState.currentCategory < _eventAnnotationState.categories.length - 1 ? `
-            <button class="btn btn-sm btn-secondary" onclick="switchEventCategory(${_eventAnnotationState.currentCategory + 1})">下一类 ▶</button>
-          ` : ''}
-        </div>
-      </div>
-
-      <div class="attribute-grid" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:16px">
-        ${category.attributes.map(attr => renderDynamicAttributeInput(category.id, attr, categoryData[attr.id])).join('')}
-      </div>
-    </div>
-  `;
-}
 
 function renderDynamicAttributeInput(categoryId, attr, value) {
   const requiredMark = attr.required ? '<span style="color:var(--danger)">*</span>' : '';
@@ -1851,7 +1933,7 @@ window.removeTag = function(containerId, value) {
   current = current.filter(v => v !== value);
   _eventAnnotationState.data[categoryId][attrId] = current;
   
-  renderEventCategoryContent();
+  renderAccordionContent();
 };
 
 window.addTagFromSelect = function(containerId, value) {
@@ -1886,7 +1968,7 @@ function addTag(containerId, value) {
     _eventAnnotationState.data[categoryId][attrId] = current;
   }
   
-  renderEventCategoryContent();
+  renderAccordionContent();
 }
 
 window.handleCascadeChange = async function(categoryId, attrId, level, value) {
@@ -2038,7 +2120,7 @@ window.saveEntity = function() {
   _eventAnnotationState.data[categoryId][attrId] = entities;
   
   closeEntityModal();
-  renderEventCategoryContent();
+  renderAccordionContent();
   toast('实体已添加', 'success');
 };
 
@@ -2064,7 +2146,7 @@ window.removeEntity = function(containerId, index) {
   }
   
   _eventAnnotationState.data[categoryId][attrId].splice(index, 1);
-  renderEventCategoryContent();
+  renderAccordionContent();
 };
 
 window.saveEventAnnotation = async function () {
