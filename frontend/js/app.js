@@ -1178,228 +1178,914 @@ const EVENT_CATEGORIES = [
 ];
 
 let _eventAnnotationState = {
+  schema: null,
+  categories: [],
   currentCategory: 0,
-  data: {
-    basic_info: {},
-    time_info: {},
-    location_info: {},
-    participant_info: {},
-    event_type_info: {},
-    causality_info: {},
-    sentiment_info: {},
-    source_info: {},
-    timeline_info: {},
-    context_info: {},
-  }
+  data: {},
+  selectionAnnotations: [],
+  currentSelection: null,
+  highlightColors: {},
+  isSelectionMode: false,
 };
 
 async function renderEventAnnotation(body, item, project) {
+  _eventAnnotationState.data = {};
+  _eventAnnotationState.selectionAnnotations = [];
+  
   try {
-    const existingAnnotation = await API.get(`/api/event-attributes/annotations/${item.id}`).catch(() => null);
-    if (existingAnnotation) {
-      _eventAnnotationState.data = {
-        basic_info: existingAnnotation.basic_info || {},
-        time_info: existingAnnotation.time_info || {},
-        location_info: existingAnnotation.location_info || {},
-        participant_info: existingAnnotation.participant_info || {},
-        event_type_info: existingAnnotation.event_type_info || {},
-        causality_info: existingAnnotation.causality_info || {},
-        sentiment_info: existingAnnotation.sentiment_info || {},
-        source_info: existingAnnotation.source_info || {},
-        timeline_info: existingAnnotation.timeline_info || {},
-        context_info: existingAnnotation.context_info || {},
-      };
+    const [schemaResult, categoriesResult, colorsResult, selectionResult] = await Promise.all([
+      API.get('/api/event-attributes/schema').catch(() => null),
+      API.get('/api/event-attributes/categories-with-attributes').catch(() => null),
+      API.get('/api/event-attributes/highlight-colors').catch(() => null),
+      API.get(`/api/event-attributes/selection-annotations/${item.id}`).catch(() => []),
+    ]);
+
+    if (schemaResult) {
+      _eventAnnotationState.schema = schemaResult;
+    }
+    if (categoriesResult) {
+      _eventAnnotationState.categories = categoriesResult;
+    }
+    if (colorsResult) {
+      _eventAnnotationState.highlightColors = colorsResult;
+    }
+    if (selectionResult && Array.isArray(selectionResult)) {
+      _eventAnnotationState.selectionAnnotations = selectionResult;
+    }
+
+    try {
+      const existingAnnotation = await API.get(`/api/event-attributes/get-complete-annotation/${item.id}`).catch(() => null);
+      if (existingAnnotation) {
+        _eventAnnotationState.data = { ...existingAnnotation };
+        if (existingAnnotation.selection_annotations) {
+          delete _eventAnnotationState.data.selection_annotations;
+        }
+      }
+    } catch (e) {
+      console.log('No existing event annotation found');
     }
   } catch (e) {
-    console.log('No existing event annotation found');
+    console.error('Error loading schema:', e);
   }
 
   body.innerHTML = `
-    <div class="event-annotation-container">
-      <div class="card" style="margin-bottom:16px">
-        <div style="font-size:.8rem;color:var(--gray-500);margin-bottom:8px;font-weight:600">原文内容</div>
-        <div class="annotation-content-card" style="max-height:200px;overflow-y:auto">
-          ${escHtml(item.content.text || item.content.prompt || JSON.stringify(item.content))}
-        </div>
-      </div>
-
-      <div class="card" style="margin-bottom:16px">
-        <div style="font-size:.85rem;font-weight:600;margin-bottom:12px">属性分类导航</div>
-        <div class="category-tabs" id="category-tabs">
-          ${EVENT_CATEGORIES.map((cat, idx) => `
-            <button class="category-tab ${idx === _eventAnnotationState.currentCategory ? 'active' : ''}" 
-                    onclick="switchEventCategory(${idx})" id="cat-tab-${idx}">
-              <span class="cat-name">${escHtml(cat.name)}</span>
-              <span class="cat-count">${cat.attributes.length}个属性</span>
-            </button>
-          `).join('')}
-        </div>
-      </div>
-
-      <div id="category-content-area"></div>
-
-      <div class="card" style="margin-top:16px">
-        <div class="form-group">
-          <label>标注人</label>
-          <input type="text" id="event-annotator" placeholder="你的名字" value="${item.annotator || ''}">
-        </div>
-        <div style="display:flex;gap:8px;margin-top:12px">
-          <button class="btn btn-primary" onclick="saveEventAnnotation()">✓ 保存事件属性</button>
-          <button class="btn btn-secondary" onclick="resetEventAnnotation()">↺ 重置</button>
-        </div>
-        <div style="margin-top:12px">
-          ${item.status==='annotated'||item.status==='reviewed'?`
-          <div style="display:flex;gap:8px">
-            <button class="btn btn-success" style="flex:1" onclick="reviewEventItem(true)">✓ 通过</button>
-            <button class="btn btn-danger" style="flex:1" onclick="reviewEventItem(false)">✗ 拒绝</button>
+    <div class="event-annotation-container" id="event-annotation-root">
+      <div class="layout-split" style="display:grid;grid-template-columns:1fr 1fr;gap:16px;height:calc(100vh - 220px)">
+        <div class="card" style="display:flex;flex-direction:column;height:100%;overflow:hidden">
+          <div style="display:flex;align-items:center;justify-content:space-between;padding:12px 16px;border-bottom:1px solid var(--gray-200)">
+            <div style="font-size:.9rem;font-weight:600">📄 原文内容</div>
+            <div style="display:flex;gap:8px">
+              <button class="btn btn-sm ${_eventAnnotationState.isSelectionMode ? 'btn-primary' : 'btn-secondary'}" 
+                      id="selection-mode-btn" onclick="toggleSelectionMode()">
+                ${_eventAnnotationState.isSelectionMode ? '✏️ 标注模式' : '✏️ 开启标注'}
+              </button>
+            </div>
           </div>
-          `:``}
+          <div id="text-content-area" style="flex:1;overflow-y:auto;padding:16px">
+            <div id="selectable-text" 
+                 class="annotation-content-card" 
+                 style="white-space:pre-wrap;line-height:1.8;user-select:text;position:relative">
+              ${escHtml(item.content.text || item.content.prompt || JSON.stringify(item.content))}
+            </div>
+          </div>
+          <div id="selection-toolbar" style="display:none;padding:12px;border-top:1px solid var(--gray-200);background:var(--gray-50)">
+            <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
+              <div style="display:flex;align-items:center;gap:8px">
+                <span style="font-size:.85rem;font-weight:500">选中文本:</span>
+                <span id="selected-text-preview" style="font-size:.85rem;color:var(--gray-600);max-width:300px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></span>
+              </div>
+              <div style="display:flex;align-items:center;gap:8px;margin-left:auto">
+                <div style="display:flex;flex-direction:column;gap:4px">
+                  <label style="font-size:.8rem;color:var(--gray-500)">关联到:</label>
+                  <div style="display:flex;gap:8px">
+                    <select id="target-category-select" onchange="onTargetCategoryChange()">
+                      <option value="">选择分类</option>
+                      ${_eventAnnotationState.categories.map(cat => `
+                        <option value="${escHtml(cat.id)}">${cat.icon || ''} ${escHtml(cat.name)}</option>
+                      `).join('')}
+                    </select>
+                    <select id="target-attribute-select">
+                      <option value="">选择属性</option>
+                    </select>
+                  </div>
+                </div>
+                <button class="btn btn-sm btn-primary" onclick="confirmSelectionAnnotation()">✓ 确认标注</button>
+                <button class="btn btn-sm btn-secondary" onclick="cancelSelection()">✗ 取消</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="card" style="display:flex;flex-direction:column;height:100%;overflow:hidden">
+          <div style="padding:12px 16px;border-bottom:1px solid var(--gray-200)">
+            <div style="font-size:.9rem;font-weight:600;margin-bottom:12px">📋 事件属性标注</div>
+            <div class="category-tabs" id="category-tabs" style="flex-wrap:wrap;max-height:100px;overflow-y:auto">
+              ${_eventAnnotationState.categories.map((cat, idx) => `
+                <button class="category-tab ${idx === _eventAnnotationState.currentCategory ? 'active' : ''}" 
+                        onclick="switchEventCategory(${idx})" id="cat-tab-${idx}">
+                  <span class="cat-icon" style="margin-right:4px">${cat.icon || ''}</span>
+                  <span class="cat-name">${escHtml(cat.name)}</span>
+                  <span class="cat-count">${cat.attributes.length}个</span>
+                </button>
+              `).join('')}
+            </div>
+          </div>
+          <div id="category-content-area" style="flex:1;overflow-y:auto;padding:16px"></div>
+          <div style="padding:12px 16px;border-top:1px solid var(--gray-200);background:var(--gray-50)">
+            <div class="form-group" style="margin-bottom:12px">
+              <label style="font-size:.85rem">标注人</label>
+              <input type="text" id="event-annotator" placeholder="你的名字" value="${item.annotator || ''}" style="height:36px;font-size:.9rem">
+            </div>
+            <div style="display:flex;gap:8px">
+              <button class="btn btn-primary" style="flex:1" onclick="saveEventAnnotation()">✓ 保存标注</button>
+              <button class="btn btn-secondary" onclick="resetEventAnnotation()">↺ 重置</button>
+            </div>
+            ${item.status==='annotated'||item.status==='reviewed'?`
+            <div style="display:flex;gap:8px;margin-top:8px">
+              <button class="btn btn-success" style="flex:1" onclick="reviewEventItem(true)">✓ 通过</button>
+              <button class="btn btn-danger" style="flex:1" onclick="reviewEventItem(false)">✗ 拒绝</button>
+            </div>
+            `:``}
+          </div>
         </div>
       </div>
     </div>
   `;
 
+  setupSelectionEventListeners();
+  renderEventCategoryContent();
+  renderExistingSelectionAnnotations();
+}
+
+function setupSelectionEventListeners() {
+  const textArea = document.getElementById('selectable-text');
+  if (!textArea) return;
+
+  document.addEventListener('mouseup', handleTextSelection);
+  document.addEventListener('mousedown', handleMouseDown);
+}
+
+function handleMouseDown(e) {
+  if (!_eventAnnotationState.isSelectionMode) return;
+  
+  const toolbar = document.getElementById('selection-toolbar');
+  const textArea = document.getElementById('selectable-text');
+  
+  if (toolbar && !toolbar.contains(e.target) && textArea && !textArea.contains(e.target)) {
+    cancelSelection();
+  }
+}
+
+function handleTextSelection(e) {
+  if (!_eventAnnotationState.isSelectionMode) return;
+  
+  const selection = window.getSelection();
+  const selectedText = selection.toString().trim();
+  
+  if (!selectedText || selectedText.length < 1) {
+    return;
+  }
+
+  const textArea = document.getElementById('selectable-text');
+  if (!textArea || !textArea.contains(selection.anchorNode)) {
+    return;
+  }
+
+  const range = selection.getRangeAt(0);
+  const textContent = textArea.textContent;
+  const preSelectionRange = document.createRange();
+  preSelectionRange.selectNodeContents(textArea);
+  preSelectionRange.setEnd(range.startContainer, range.startOffset);
+  const startOffset = preSelectionRange.toString().length;
+  const endOffset = startOffset + selectedText.length;
+
+  _eventAnnotationState.currentSelection = {
+    text: selectedText,
+    startOffset: startOffset,
+    endOffset: endOffset,
+    targetCategory: null,
+    targetAttribute: null,
+  };
+
+  showSelectionToolbar(selectedText);
+}
+
+function showSelectionToolbar(selectedText) {
+  const toolbar = document.getElementById('selection-toolbar');
+  const preview = document.getElementById('selected-text-preview');
+  
+  if (toolbar) {
+    toolbar.style.display = 'block';
+  }
+  if (preview) {
+    preview.textContent = selectedText.length > 50 ? selectedText.substring(0, 50) + '...' : selectedText;
+  }
+}
+
+function onTargetCategoryChange() {
+  const categorySelect = document.getElementById('target-category-select');
+  const attributeSelect = document.getElementById('target-attribute-select');
+  
+  const categoryId = categorySelect.value;
+  if (!categoryId) {
+    attributeSelect.innerHTML = '<option value="">选择属性</option>';
+    return;
+  }
+
+  const category = _eventAnnotationState.categories.find(c => c.id === categoryId);
+  if (!category) {
+    attributeSelect.innerHTML = '<option value="">选择属性</option>';
+    return;
+  }
+
+  const selectableAttrs = category.attributes.filter(a => a.support_selection);
+  
+  attributeSelect.innerHTML = `
+    <option value="">选择属性</option>
+    ${selectableAttrs.map(attr => `
+      <option value="${escHtml(attr.id)}">${escHtml(attr.name)}</option>
+    `).join('')}
+  `;
+}
+
+async function confirmSelectionAnnotation() {
+  if (!_eventAnnotationState.currentSelection) {
+    toast('请先选中文本', 'warning');
+    return;
+  }
+
+  const categorySelect = document.getElementById('target-category-select');
+  const attributeSelect = document.getElementById('target-attribute-select');
+
+  const categoryId = categorySelect.value;
+  const attributeId = attributeSelect.value;
+
+  if (!categoryId) {
+    toast('请选择分类', 'warning');
+    return;
+  }
+
+  _eventAnnotationState.currentSelection.targetCategory = categoryId;
+  _eventAnnotationState.currentSelection.targetAttribute = attributeId;
+
+  const item = _annotateState.items[_annotateState.currentIndex];
+  
+  try {
+    const annotation = await API.post('/api/event-attributes/selection-annotations', {
+      data_item_id: item.id,
+      selected_text: _eventAnnotationState.currentSelection.text,
+      start_offset: _eventAnnotationState.currentSelection.startOffset,
+      end_offset: _eventAnnotationState.currentSelection.endOffset,
+      selection_mode: 'custom',
+      target_category: categoryId,
+      target_attribute: attributeId || null,
+      highlight_color: _eventAnnotationState.highlightColors[categoryId] || '#4f46e5',
+      annotator: document.getElementById('event-annotator')?.value || 'anonymous',
+    });
+
+    _eventAnnotationState.selectionAnnotations.push(annotation);
+    
+    updateCategoryDataFromSelection(categoryId, attributeId, _eventAnnotationState.currentSelection.text);
+    
+    cancelSelection();
+    renderExistingSelectionAnnotations();
+    renderEventCategoryContent();
+    
+    toast('划词标注已添加', 'success');
+  } catch (e) {
+    toast('添加标注失败: ' + e.message, 'error');
+  }
+}
+
+function updateCategoryDataFromSelection(categoryId, attributeId, text) {
+  if (!_eventAnnotationState.data[categoryId]) {
+    _eventAnnotationState.data[categoryId] = {};
+  }
+
+  const category = _eventAnnotationState.categories.find(c => c.id === categoryId);
+  if (!category || !attributeId) return;
+
+  const attribute = category.attributes.find(a => a.id === attributeId);
+  if (!attribute) return;
+
+  if (attribute.type === 'text' || attribute.type === 'textarea' || attribute.type === 'select') {
+    _eventAnnotationState.data[categoryId][attributeId] = text;
+  } else if (attribute.type === 'tag_select' && attribute.multi_select) {
+    if (!_eventAnnotationState.data[categoryId][attributeId]) {
+      _eventAnnotationState.data[categoryId][attributeId] = [];
+    }
+    if (!_eventAnnotationState.data[categoryId][attributeId].includes(text)) {
+      _eventAnnotationState.data[categoryId][attributeId].push(text);
+    }
+  }
+}
+
+function cancelSelection() {
+  _eventAnnotationState.currentSelection = null;
+  const toolbar = document.getElementById('selection-toolbar');
+  if (toolbar) {
+    toolbar.style.display = 'none';
+  }
+  
+  const categorySelect = document.getElementById('target-category-select');
+  const attributeSelect = document.getElementById('target-attribute-select');
+  if (categorySelect) categorySelect.value = '';
+  if (attributeSelect) attributeSelect.innerHTML = '<option value="">选择属性</option>';
+  
+  window.getSelection().removeAllRanges();
+}
+
+function toggleSelectionMode() {
+  _eventAnnotationState.isSelectionMode = !_eventAnnotationState.isSelectionMode;
+  
+  const btn = document.getElementById('selection-mode-btn');
+  const textArea = document.getElementById('selectable-text');
+  
+  if (btn) {
+    btn.className = `btn btn-sm ${_eventAnnotationState.isSelectionMode ? 'btn-primary' : 'btn-secondary'}`;
+    btn.textContent = _eventAnnotationState.isSelectionMode ? '✏️ 标注模式' : '✏️ 开启标注';
+  }
+  
+  if (textArea) {
+    textArea.style.cursor = _eventAnnotationState.isSelectionMode ? 'text' : 'default';
+  }
+  
+  if (!_eventAnnotationState.isSelectionMode) {
+    cancelSelection();
+  }
+}
+
+function renderExistingSelectionAnnotations() {
+  const container = document.getElementById('text-content-area');
+  if (!container) return;
+
+  const item = _annotateState.items[_annotateState.currentIndex];
+  const text = item.content.text || item.content.prompt || JSON.stringify(item.content);
+
+  let markedText = text;
+  const annotations = _eventAnnotationState.selectionAnnotations.slice().sort((a, b) => b.start_offset - a.start_offset);
+
+  annotations.forEach((annot, idx) => {
+    const category = _eventAnnotationState.categories.find(c => c.id === annot.target_category);
+    const color = annot.highlight_color || '#4f46e5';
+    const before = markedText.substring(0, annot.start_offset);
+    const selected = markedText.substring(annot.start_offset, annot.end_offset);
+    const after = markedText.substring(annot.end_offset);
+    
+    markedText = before + 
+      `<span class="selection-highlight" 
+             style="background-color:${color}20;border-bottom:2px solid ${color};padding:2px 0;border-radius:2px;cursor:pointer"
+             data-annotation-id="${annot.id}"
+             onclick="showAnnotationDetail(${annot.id})"
+             title="点击查看标注详情">${selected}</span>` + 
+      after;
+  });
+
+  const textArea = document.getElementById('selectable-text');
+  if (textArea) {
+    textArea.innerHTML = markedText;
+  }
+}
+
+function showAnnotationDetail(annotationId) {
+  const annotation = _eventAnnotationState.selectionAnnotations.find(a => a.id === annotationId);
+  if (!annotation) return;
+
+  const category = _eventAnnotationState.categories.find(c => c.id === annotation.target_category);
+  const attr = category?.attributes.find(a => a.id === annotation.target_attribute);
+
+  const modal = document.createElement('div');
+  modal.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.5);display:flex;align-items:center;justify-content:center;z-index:1000';
+  modal.innerHTML = `
+    <div class="card" style="width:450px;max-width:90vw;max-height:80vh;overflow:auto">
+      <div style="padding:16px;border-bottom:1px solid var(--gray-200);display:flex;align-items:center;justify-content:space-between">
+        <div style="font-weight:600">📝 标注详情</div>
+        <button onclick="this.closest('.card').parentElement.remove()" style="background:none;border:none;font-size:1.2rem;cursor:pointer">✕</button>
+      </div>
+      <div style="padding:16px">
+        <div class="form-group">
+          <label>选中文本</label>
+          <div class="annotation-content-card" style="background:var(--gray-50);padding:12px">
+            ${escHtml(annotation.selected_text)}
+          </div>
+        </div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
+          <div class="form-group">
+            <label>关联分类</label>
+            <div style="font-weight:500">${category ? category.icon + ' ' + category.name : '-'}</div>
+          </div>
+          <div class="form-group">
+            <label>关联属性</label>
+            <div style="font-weight:500">${attr ? attr.name : '-'}</div>
+          </div>
+        </div>
+        <div class="form-group">
+          <label>位置</label>
+          <div style="font-size:.9rem;color:var(--gray-600)">
+            偏移: ${annotation.start_offset} - ${annotation.end_offset}
+          </div>
+        </div>
+        ${annotation.notes ? `
+        <div class="form-group">
+          <label>备注</label>
+          <div class="annotation-content-card" style="background:var(--gray-50);padding:12px">
+            ${escHtml(annotation.notes)}
+          </div>
+        </div>
+        ` : ''}
+      </div>
+      <div style="padding:12px 16px;border-top:1px solid var(--gray-200);display:flex;gap:8px">
+        <button class="btn btn-danger" style="flex:1" onclick="deleteSelectionAnnotation(${annotation.id}, this)">删除标注</button>
+        <button class="btn btn-secondary" onclick="this.closest('.card').parentElement.remove()">关闭</button>
+      </div>
+    </div>
+  `;
+  
+  document.body.appendChild(modal);
+  modal.addEventListener('click', (e) => {
+    if (e.target === modal) modal.remove();
+  });
+}
+
+window.deleteSelectionAnnotation = async function(annotationId, btn) {
+  if (!confirm('确定要删除这个划词标注吗？')) return;
+  
+  try {
+    await API.delete(`/api/event-attributes/selection-annotations/${annotationId}`);
+    _eventAnnotationState.selectionAnnotations = _eventAnnotationState.selectionAnnotations.filter(a => a.id !== annotationId);
+    
+    const modal = btn.closest('[style*="position:fixed"]');
+    if (modal) modal.remove();
+    
+    renderExistingSelectionAnnotations();
+    toast('标注已删除', 'success');
+  } catch (e) {
+    toast('删除失败: ' + e.message, 'error');
+  }
+};
+
+function switchEventCategory(index) {
+  _eventAnnotationState.currentCategory = index;
+  document.querySelectorAll('.category-tab').forEach((tab, i) => {
+    tab.classList.toggle('active', i === index);
+  });
   renderEventCategoryContent();
 }
 
 function renderEventCategoryContent() {
   const area = document.getElementById('category-content-area');
-  if (!area) return;
+  if (!area || _eventAnnotationState.categories.length === 0) return;
 
-  const category = EVENT_CATEGORIES[_eventAnnotationState.currentCategory];
-  const categoryData = _eventAnnotationState.data[category.key] || {};
+  const category = _eventAnnotationState.categories[_eventAnnotationState.currentCategory];
+  const categoryData = _eventAnnotationState.data[category.id] || {};
 
   area.innerHTML = `
-    <div class="card">
-      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:16px">
+    <div>
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:16px;padding-bottom:12px;border-bottom:1px solid var(--gray-200)">
         <div>
-          <div style="font-size:1rem;font-weight:600">${escHtml(category.name)}</div>
+          <div style="font-size:1rem;font-weight:600;display:flex;align-items:center;gap:8px">
+            <span>${category.icon || ''}</span>
+            <span>${escHtml(category.name)}</span>
+          </div>
           <div style="font-size:.85rem;color:var(--gray-500);margin-top:4px">
-            包含 ${category.attributes.length} 个属性
+            ${escHtml(category.description || '')} · 包含 ${category.attributes.length} 个属性
           </div>
         </div>
         <div style="display:flex;gap:8px">
           ${_eventAnnotationState.currentCategory > 0 ? `
             <button class="btn btn-sm btn-secondary" onclick="switchEventCategory(${_eventAnnotationState.currentCategory - 1})">◀ 上一类</button>
           ` : ''}
-          ${_eventAnnotationState.currentCategory < EVENT_CATEGORIES.length - 1 ? `
+          ${_eventAnnotationState.currentCategory < _eventAnnotationState.categories.length - 1 ? `
             <button class="btn btn-sm btn-secondary" onclick="switchEventCategory(${_eventAnnotationState.currentCategory + 1})">下一类 ▶</button>
           ` : ''}
         </div>
       </div>
 
-      <div class="attribute-grid">
-        ${category.attributes.map(attr => renderAttributeInput(attr, categoryData[attr.key])).join('')}
+      <div class="attribute-grid" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:16px">
+        ${category.attributes.map(attr => renderDynamicAttributeInput(category.id, attr, categoryData[attr.id])).join('')}
       </div>
     </div>
   `;
 }
 
-function renderAttributeInput(attr, value) {
+function renderDynamicAttributeInput(categoryId, attr, value) {
   const requiredMark = attr.required ? '<span style="color:var(--danger)">*</span>' : '';
-  const id = `attr-${attr.key}`;
+  const id = `attr-${categoryId}-${attr.id}`;
+  const supportSelection = attr.support_selection;
 
   let inputHtml = '';
 
-  if (attr.type === 'text') {
-    inputHtml = `<input type="text" id="${id}" value="${escHtml(value || '')}" placeholder="请输入${attr.name}" onchange="updateEventAttribute('${attr.key}', this.value)">`;
+  if (attr.type === 'text' || attr.type === 'string') {
+    inputHtml = `<input type="text" id="${id}" value="${escHtml(value || '')}" placeholder="请输入${attr.name}" 
+                    onchange="updateEventAttribute('${categoryId}', '${attr.id}', this.value)" class="form-input">`;
   } else if (attr.type === 'textarea') {
-    inputHtml = `<textarea id="${id}" rows="3" placeholder="请输入${attr.name}" onchange="updateEventAttribute('${attr.key}', this.value)">${escHtml(value || '')}</textarea>`;
-  } else if (attr.type === 'number') {
-    inputHtml = `<input type="number" id="${id}" value="${value !== undefined && value !== null ? value : ''}" step="0.01" min="0" max="1" placeholder="请输入${attr.name}" onchange="updateEventAttribute('${attr.key}', parseFloat(this.value) || null)">`;
-  } else if (attr.type === 'checkbox') {
-    inputHtml = `<label style="display:flex;align-items:center;gap:8px;cursor:pointer"><input type="checkbox" id="${id}" ${value ? 'checked' : ''} onchange="updateEventAttribute('${attr.key}', this.checked)"><span>${value ? '是' : '否'}</span></label>`;
-  } else if (attr.type === 'select') {
+    inputHtml = `<textarea id="${id}" rows="3" placeholder="请输入${attr.name}" 
+                    onchange="updateEventAttribute('${categoryId}', '${attr.id}', this.value)" class="form-input">${escHtml(value || '')}</textarea>`;
+  } else if (attr.type === 'number' || attr.type === 'slider') {
+    if (attr.type === 'slider') {
+      inputHtml = `
+        <div style="display:flex;align-items:center;gap:12px">
+          <input type="range" id="${id}" min="${attr.min_value || 0}" max="${attr.max_value || 1}" step="${attr.step || 0.1}" 
+                 value="${value !== undefined && value !== null ? value : 0}"
+                 oninput="document.getElementById('${id}-value').textContent = this.value; updateEventAttribute('${categoryId}', '${attr.id}', parseFloat(this.value))"
+                 style="flex:1">
+          <span id="${id}-value" style="min-width:36px;text-align:center;font-weight:500">${value !== undefined && value !== null ? value : 0}</span>
+        </div>
+      `;
+    } else {
+      inputHtml = `<input type="number" id="${id}" value="${value !== undefined && value !== null ? value : ''}" step="0.01" 
+                      placeholder="请输入${attr.name}" 
+                      onchange="updateEventAttribute('${categoryId}', '${attr.id}', parseFloat(this.value) || null)" class="form-input">`;
+    }
+  } else if (attr.type === 'checkbox' || attr.type === 'boolean') {
     inputHtml = `
-      <select id="${id}" onchange="updateEventAttribute('${attr.key}', this.value)">
+      <label style="display:flex;align-items:center;gap:8px;cursor:pointer;padding:8px 12px;background:var(--gray-50);border-radius:6px">
+        <input type="checkbox" id="${id}" ${value ? 'checked' : ''} 
+               onchange="updateEventAttribute('${categoryId}', '${attr.id}', this.checked)">
+        <span style="font-weight:500">${value ? '已启用' : '未启用'}</span>
+      </label>
+    `;
+  } else if (attr.type === 'select') {
+    const options = attr.options || [];
+    inputHtml = `
+      <select id="${id}" onchange="updateEventAttribute('${categoryId}', '${attr.id}', this.value)" class="form-input">
         <option value="">请选择${attr.name}</option>
-        ${(attr.options || []).map(opt => `
-          <option value="${escHtml(opt)}" ${value === opt ? 'selected' : ''}>${escHtml(opt)}</option>
+        ${options.map(opt => `
+          <option value="${escHtml(opt.value)}" ${value === opt.value ? 'selected' : ''}>${escHtml(opt.label)}</option>
         `).join('')}
       </select>
     `;
-  } else if (attr.type === 'datetime-local') {
-    inputHtml = `<input type="datetime-local" id="${id}" value="${value || ''}" onchange="updateEventAttribute('${attr.key}', this.value)">`;
-  } else if (attr.type === 'multiselect') {
+  } else if (attr.type === 'datetime' || attr.type === 'datetime-local') {
+    inputHtml = `<input type="datetime-local" id="${id}" value="${value || ''}" 
+                    onchange="updateEventAttribute('${categoryId}', '${attr.id}', this.value)" class="form-input">`;
+  } else if (attr.type === 'date') {
+    inputHtml = `<input type="date" id="${id}" value="${value || ''}" 
+                    onchange="updateEventAttribute('${categoryId}', '${attr.id}', this.value)" class="form-input">`;
+  } else if (attr.type === 'tag_select') {
     const selectedValues = Array.isArray(value) ? value : [];
+    const options = attr.options || [];
+    const multi = attr.multi_select;
+    
+    if (multi) {
+      inputHtml = `
+        <div class="tag-select-container" id="${id}" data-category="${categoryId}" data-attr="${attr.id}" data-multi="true">
+          <div class="selected-tags" id="${id}-tags">
+            ${selectedValues.map(val => `
+              <span class="tag-chip">
+                ${escHtml(val)}
+                <button type="button" onclick="removeTag('${id}', '${escHtml(val)}')">×</button>
+              </span>
+            `).join('')}
+          </div>
+          <select class="form-input" style="margin-top:8px" onchange="addTagFromSelect('${id}', this.value); this.value=''">
+            <option value="">添加标签...</option>
+            ${options.filter(opt => !selectedValues.includes(opt.value)).map(opt => `
+              <option value="${escHtml(opt.value)}">${escHtml(opt.label)}</option>
+            `).join('')}
+            ${attr.allow_custom ? '<option value="_custom_">+ 自定义标签</option>' : ''}
+          </select>
+        </div>
+      `;
+    } else {
+      inputHtml = `
+        <select id="${id}" onchange="updateEventAttribute('${categoryId}', '${attr.id}', this.value)" class="form-input">
+          <option value="">请选择${attr.name}</option>
+          ${options.map(opt => `
+            <option value="${escHtml(opt.value)}" ${value === opt.value ? 'selected' : ''}>${escHtml(opt.label)}</option>
+          `).join('')}
+        </select>
+      `;
+    }
+  } else if (attr.type === 'cascading_select') {
+    const cascadeLevels = attr.cascade_levels || [];
     inputHtml = `
-      <div class="checkbox-group" id="${id}">
-        ${(attr.options || []).map(opt => `
-          <label style="display:flex;align-items:center;gap:6px;cursor:pointer;margin-bottom:4px">
-            <input type="checkbox" value="${escHtml(opt)}" ${selectedValues.includes(opt) ? 'checked' : ''} 
-                   onchange="updateMultiSelectAttribute('${attr.key}', '${escHtml(opt)}', this.checked)">
-            <span>${escHtml(opt)}</span>
-          </label>
-        `).join('')}
+      <div class="cascade-select-container" id="${id}" data-category="${categoryId}" data-attr="${attr.id}">
+        <div class="cascade-levels" style="display:flex;flex-direction:column;gap:8px">
+          ${cascadeLevels.map((level, idx) => `
+            <div class="cascade-level" data-level="${level.level}">
+              <label style="font-size:.8rem;color:var(--gray-500);margin-bottom:4px;display:block">${escHtml(level.name)}</label>
+              <select class="form-input cascade-select" 
+                      id="${id}-level-${level.level}"
+                      data-level="${level.level}"
+                      onchange="handleCascadeChange('${categoryId}', '${attr.id}', ${level.level}, this.value)">
+                <option value="">请选择${level.name}</option>
+                ${level.level === 1 ? (level.options || []).map(opt => `
+                  <option value="${escHtml(opt.value)}">${escHtml(opt.label)}</option>
+                `).join('') : ''}
+              </select>
+            </div>
+          `).join('')}
+        </div>
+      </div>
+    `;
+  } else if (attr.type === 'entity_list') {
+    const entities = Array.isArray(value) ? value : [];
+    const fields = attr.entity_fields || [];
+    
+    inputHtml = `
+      <div class="entity-list-container" id="${id}" data-category="${categoryId}" data-attr="${attr.id}">
+        <div class="entity-items" id="${id}-items">
+          ${entities.map((entity, idx) => `
+            <div class="entity-item" style="padding:12px;background:var(--gray-50);border-radius:6px;margin-bottom:8px;border:1px solid var(--gray-200)">
+              <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:8px">
+                <div style="flex:1">
+                  ${fields.map(field => `
+                    <div style="margin-bottom:6px">
+                      <div style="font-size:.75rem;color:var(--gray-500);margin-bottom:2px">${escHtml(field.name)}</div>
+                      <div style="font-size:.9rem">${entity[field.id] ? escHtml(entity[field.id]) : '-'}</div>
+                    </div>
+                  `).join('')}
+                </div>
+                <button type="button" class="btn btn-sm btn-secondary" 
+                        onclick="removeEntity('${id}', ${idx})" style="padding:4px 8px">✕</button>
+              </div>
+            </div>
+          `).join('')}
+        </div>
+        <button type="button" class="btn btn-sm btn-secondary" style="width:100%;margin-top:8px"
+                onclick="openEntityModal('${id}', '${categoryId}', '${attr.id}', ${JSON.stringify(fields).replace(/"/g, '&quot;')})">
+          + 添加${attr.name}
+        </button>
       </div>
     `;
   } else {
-    inputHtml = `<input type="text" id="${id}" value="${escHtml(value || '')}" placeholder="请输入${attr.name}" onchange="updateEventAttribute('${attr.key}', this.value)">`;
+    inputHtml = `<input type="text" id="${id}" value="${escHtml(value || '')}" placeholder="请输入${attr.name}" 
+                    onchange="updateEventAttribute('${categoryId}', '${attr.id}', this.value)" class="form-input">`;
   }
 
   return `
-    <div class="form-group attribute-item">
-      <label>${escHtml(attr.name)} ${requiredMark}</label>
+    <div class="form-group attribute-item" style="padding:12px;background:var(--gray-50);border-radius:8px;border:1px solid var(--gray-100)">
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px">
+        <label style="margin-bottom:0;display:flex;align-items:center;gap:6px">
+          ${escHtml(attr.name)} ${requiredMark}
+          ${supportSelection ? '<span style="font-size:.7rem;background:var(--primary-light);color:var(--primary);padding:2px 6px;border-radius:4px">支持划词</span>' : ''}
+        </label>
+      </div>
       ${inputHtml}
-      ${attr.description ? `<div style="font-size:.75rem;color:var(--gray-400);margin-top:4px">${escHtml(attr.description)}</div>` : ''}
+      ${attr.description ? `<div style="font-size:.75rem;color:var(--gray-400);margin-top:6px">${escHtml(attr.description)}</div>` : ''}
     </div>
   `;
 }
 
-window.switchEventCategory = function (index) {
-  _eventAnnotationState.currentCategory = index;
-  document.querySelectorAll('.category-tab').forEach((tab, i) => {
-    tab.classList.toggle('active', i === index);
-  });
+window.updateEventAttribute = function(categoryId, attributeId, value) {
+  if (!_eventAnnotationState.data[categoryId]) {
+    _eventAnnotationState.data[categoryId] = {};
+  }
+  _eventAnnotationState.data[categoryId][attributeId] = value;
+};
+
+window.removeTag = function(containerId, value) {
+  const container = document.getElementById(containerId);
+  if (!container) return;
+  
+  const categoryId = container.dataset.category;
+  const attrId = container.dataset.attr;
+  
+  if (!_eventAnnotationState.data[categoryId]) {
+    _eventAnnotationState.data[categoryId] = {};
+  }
+  
+  let current = _eventAnnotationState.data[categoryId][attrId] || [];
+  if (!Array.isArray(current)) current = [];
+  
+  current = current.filter(v => v !== value);
+  _eventAnnotationState.data[categoryId][attrId] = current;
+  
   renderEventCategoryContent();
 };
 
-window.updateEventAttribute = function (key, value) {
-  const category = EVENT_CATEGORIES[_eventAnnotationState.currentCategory];
-  if (!_eventAnnotationState.data[category.key]) {
-    _eventAnnotationState.data[category.key] = {};
+window.addTagFromSelect = function(containerId, value) {
+  if (!value || value === '_custom_') {
+    if (value === '_custom_') {
+      const customValue = prompt('请输入自定义标签:');
+      if (customValue && customValue.trim()) {
+        addTag(containerId, customValue.trim());
+      }
+    }
+    return;
   }
-  _eventAnnotationState.data[category.key][key] = value;
+  addTag(containerId, value);
 };
 
-window.updateMultiSelectAttribute = function (key, option, checked) {
-  const category = EVENT_CATEGORIES[_eventAnnotationState.currentCategory];
-  if (!_eventAnnotationState.data[category.key]) {
-    _eventAnnotationState.data[category.key] = {};
+function addTag(containerId, value) {
+  const container = document.getElementById(containerId);
+  if (!container) return;
+  
+  const categoryId = container.dataset.category;
+  const attrId = container.dataset.attr;
+  
+  if (!_eventAnnotationState.data[categoryId]) {
+    _eventAnnotationState.data[categoryId] = {};
   }
-  let current = _eventAnnotationState.data[category.key][key] || [];
+  
+  let current = _eventAnnotationState.data[categoryId][attrId] || [];
   if (!Array.isArray(current)) current = [];
-
-  if (checked) {
-    if (!current.includes(option)) current.push(option);
-  } else {
-    current = current.filter(v => v !== option);
+  
+  if (!current.includes(value)) {
+    current.push(value);
+    _eventAnnotationState.data[categoryId][attrId] = current;
   }
-  _eventAnnotationState.data[category.key][key] = current;
+  
+  renderEventCategoryContent();
+}
+
+window.handleCascadeChange = async function(categoryId, attrId, level, value) {
+  const container = document.getElementById(`attr-${categoryId}-${attrId}`);
+  if (!container) return;
+
+  const category = _eventAnnotationState.categories.find(c => c.id === categoryId);
+  const attr = category?.attributes.find(a => a.id === attrId);
+  
+  if (!attr || !attr.cascade_levels) return;
+
+  const nextLevel = level + 1;
+  const nextLevelSelect = document.getElementById(`attr-${categoryId}-${attrId}-level-${nextLevel}`);
+  
+  if (!nextLevelSelect || !value) {
+    if (nextLevelSelect) {
+      nextLevelSelect.innerHTML = '<option value="">请选择</option>';
+    }
+    updateEventAttribute(categoryId, attrId, null);
+    return;
+  }
+
+  try {
+    const options = await API.get(`/api/event-attributes/cascade-options/${categoryId}/${attrId}?level=${nextLevel}&parent_value=${encodeURIComponent(value)}`);
+    
+    nextLevelSelect.innerHTML = `
+      <option value="">请选择</option>
+      ${options.map(opt => `
+        <option value="${escHtml(opt.value)}">${escHtml(opt.label)}</option>
+      `).join('')}
+    `;
+
+    const allSelects = container.querySelectorAll('.cascade-select');
+    let finalValue = value;
+    allSelects.forEach(sel => {
+      if (sel.value && sel.dataset.level > level) {
+        finalValue = sel.value;
+      }
+    });
+    
+    updateEventAttribute(categoryId, attrId, finalValue);
+  } catch (e) {
+    console.error('Failed to load cascade options:', e);
+  }
+};
+
+let _entityModalData = {
+  containerId: null,
+  categoryId: null,
+  attrId: null,
+  fields: [],
+};
+
+window.openEntityModal = function(containerId, categoryId, attrId, fieldsJson) {
+  try {
+    const fields = typeof fieldsJson === 'string' ? JSON.parse(fieldsJson) : fieldsJson;
+    
+    _entityModalData = {
+      containerId,
+      categoryId,
+      attrId,
+      fields,
+    };
+
+    const modal = document.createElement('div');
+    modal.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.5);display:flex;align-items:center;justify-content:center;z-index:1000';
+    modal.innerHTML = `
+      <div class="card" style="width:500px;max-width:90vw;max-height:80vh;overflow:auto">
+        <div style="padding:16px;border-bottom:1px solid var(--gray-200);display:flex;align-items:center;justify-content:space-between">
+          <div style="font-weight:600">📝 添加实体</div>
+          <button onclick="closeEntityModal()" style="background:none;border:none;font-size:1.2rem;cursor:pointer">✕</button>
+        </div>
+        <div style="padding:16px">
+          ${fields.map(field => `
+            <div class="form-group">
+              <label>${escHtml(field.name)} ${field.required ? '<span style="color:var(--danger)">*</span>' : ''}</label>
+              ${renderEntityFieldInput(field)}
+            </div>
+          `).join('')}
+        </div>
+        <div style="padding:12px 16px;border-top:1px solid var(--gray-200);display:flex;gap:8px">
+          <button class="btn btn-primary" style="flex:1" onclick="saveEntity()">✓ 保存</button>
+          <button class="btn btn-secondary" onclick="closeEntityModal()">取消</button>
+        </div>
+      </div>
+    `;
+    
+    document.body.appendChild(modal);
+    modal.addEventListener('click', (e) => {
+      if (e.target === modal) closeEntityModal();
+    });
+  } catch (e) {
+    console.error('Error opening entity modal:', e);
+  }
+};
+
+function renderEntityFieldInput(field) {
+  const id = `entity-field-${field.id}`;
+  
+  if (field.type === 'textarea') {
+    return `<textarea id="${id}" rows="3" class="form-input" placeholder="请输入${field.name}"></textarea>`;
+  } else if (field.type === 'select' && field.options) {
+    return `
+      <select id="${id}" class="form-input">
+        <option value="">请选择${field.name}</option>
+        ${field.options.map(opt => `
+          <option value="${escHtml(opt.value)}">${escHtml(opt.label)}</option>
+        `).join('')}
+      </select>
+    `;
+  } else if (field.type === 'number') {
+    return `<input type="number" id="${id}" class="form-input" placeholder="请输入${field.name}">`;
+  } else if (field.type === 'datetime') {
+    return `<input type="datetime-local" id="${id}" class="form-input">`;
+  } else {
+    return `<input type="text" id="${id}" class="form-input" placeholder="请输入${field.name}">`;
+  }
+}
+
+window.saveEntity = function() {
+  const { containerId, categoryId, attrId, fields } = _entityModalData;
+  
+  const entity = {};
+  let hasError = false;
+  
+  for (const field of fields) {
+    const input = document.getElementById(`entity-field-${field.id}`);
+    const value = input?.value?.trim() || '';
+    
+    if (field.required && !value) {
+      toast(`${field.name} 为必填项`, 'warning');
+      hasError = true;
+      break;
+    }
+    
+    entity[field.id] = value || null;
+  }
+  
+  if (hasError) return;
+
+  if (!_eventAnnotationState.data[categoryId]) {
+    _eventAnnotationState.data[categoryId] = {};
+  }
+  
+  let entities = _eventAnnotationState.data[categoryId][attrId] || [];
+  if (!Array.isArray(entities)) entities = [];
+  
+  entities.push(entity);
+  _eventAnnotationState.data[categoryId][attrId] = entities;
+  
+  closeEntityModal();
+  renderEventCategoryContent();
+  toast('实体已添加', 'success');
+};
+
+window.closeEntityModal = function() {
+  const modals = document.querySelectorAll('[style*="position:fixed"]');
+  modals.forEach(m => {
+    if (m.querySelector('.entity-list-container') || m.querySelector('[id^="entity-field-"]')) {
+      m.remove();
+    }
+  });
+  _entityModalData = { containerId: null, categoryId: null, attrId: null, fields: [] };
+};
+
+window.removeEntity = function(containerId, index) {
+  const container = document.getElementById(containerId);
+  if (!container) return;
+  
+  const categoryId = container.dataset.category;
+  const attrId = container.dataset.attr;
+  
+  if (!_eventAnnotationState.data[categoryId] || !Array.isArray(_eventAnnotationState.data[categoryId][attrId])) {
+    return;
+  }
+  
+  _eventAnnotationState.data[categoryId][attrId].splice(index, 1);
+  renderEventCategoryContent();
 };
 
 window.saveEventAnnotation = async function () {
   const item = _annotateState.items[_annotateState.currentIndex];
   const annotator = document.getElementById('event-annotator')?.value.trim() || 'anonymous';
 
-  const requestData = {
-    data_item_id: item.id,
-    ..._eventAnnotationState.data
-  };
-
   try {
-    await API.post('/api/event-attributes/annotations', requestData);
-
-    const annotationSummary = {};
+    const saveData = {};
     for (const [catKey, catData] of Object.entries(_eventAnnotationState.data)) {
       if (catData && Object.keys(catData).length > 0) {
-        annotationSummary[catKey] = catData;
+        saveData[catKey] = catData;
       }
+    }
+
+    if (Object.keys(saveData).length > 0) {
+      await API.post(`/api/event-attributes/save-complete-annotation/${item.id}`, saveData, { annotator });
     }
 
     await API.post(
       `/api/datasets/${_annotateState.datasetId}/items/${item.id}/annotate`,
-      { annotation: annotationSummary, annotator }
+      { annotation: saveData, annotator }
     );
 
     toast('事件属性已保存', 'success');
@@ -1418,19 +2104,10 @@ window.saveEventAnnotation = async function () {
 
 window.resetEventAnnotation = function () {
   if (!confirm('确定要重置当前所有事件属性吗？')) return;
-  _eventAnnotationState.data = {
-    basic_info: {},
-    time_info: {},
-    location_info: {},
-    participant_info: {},
-    event_type_info: {},
-    causality_info: {},
-    sentiment_info: {},
-    source_info: {},
-    timeline_info: {},
-    context_info: {},
-  };
-  renderEventCategoryContent();
+  _eventAnnotationState.data = {};
+  _eventAnnotationState.selectionAnnotations = [];
+  _eventAnnotationState.currentCategory = 0;
+  renderAnnotateUI(document.getElementById('main-content'));
   toast('已重置', 'info');
 };
 

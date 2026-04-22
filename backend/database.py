@@ -209,6 +209,86 @@ class EventAttributeDefinition(Base):
     updated_at = Column(DateTime, default=lambda: datetime.utcnow(), onupdate=lambda: datetime.utcnow())
 
 
+class SelectionMode(str, enum.Enum):
+    single_word = "single_word"
+    phrase = "phrase"
+    sentence = "sentence"
+    paragraph = "paragraph"
+    custom = "custom"
+
+
+class RelationMode(str, enum.Enum):
+    direct_association = "direct_association"
+    causal_relation = "causal_relation"
+    temporal_relation = "temporal_relation"
+    part_whole = "part_whole"
+    attribute_of = "attribute_of"
+
+
+class SelectionAnnotation(Base):
+    __tablename__ = "selection_annotations"
+
+    id = Column(Integer, primary_key=True, index=True)
+    data_item_id = Column(Integer, ForeignKey("data_items.id"), nullable=False)
+    
+    selected_text = Column(Text, nullable=False)
+    start_offset = Column(Integer, nullable=False)
+    end_offset = Column(Integer, nullable=False)
+    
+    selection_mode = Column(SAEnum(SelectionMode), nullable=False)
+    relation_mode = Column(SAEnum(RelationMode), nullable=True)
+    
+    target_category = Column(String(100), nullable=True)
+    target_attribute = Column(String(100), nullable=True)
+    
+    highlight_color = Column(String(20), nullable=True)
+    notes = Column(Text, nullable=True)
+    
+    annotation_data = Column(JSON, nullable=True)
+    
+    annotator = Column(String(100), nullable=True)
+    created_at = Column(DateTime, default=lambda: datetime.utcnow())
+    updated_at = Column(DateTime, default=lambda: datetime.utcnow(), onupdate=lambda: datetime.utcnow())
+
+    data_item = relationship("DataItem", backref="selection_annotations")
+
+
+class CascadeSelectionCache(Base):
+    __tablename__ = "cascade_selection_caches"
+
+    id = Column(Integer, primary_key=True, index=True)
+    
+    category = Column(String(100), nullable=False)
+    level = Column(Integer, nullable=False)
+    parent_value = Column(String(200), nullable=True)
+    value = Column(String(200), nullable=False)
+    label = Column(String(200), nullable=False)
+    children_group = Column(String(200), nullable=True)
+    
+    is_custom = Column(Boolean, default=False)
+    is_active = Column(Boolean, default=True)
+    
+    created_at = Column(DateTime, default=lambda: datetime.utcnow())
+
+
+class TagSelection(Base):
+    __tablename__ = "tag_selections"
+
+    id = Column(Integer, primary_key=True, index=True)
+    
+    category = Column(String(100), nullable=False)
+    tag_key = Column(String(100), nullable=False)
+    tag_value = Column(String(200), nullable=False)
+    tag_label = Column(String(200), nullable=False)
+    
+    is_custom = Column(Boolean, default=False)
+    usage_count = Column(Integer, default=0)
+    is_active = Column(Boolean, default=True)
+    
+    created_at = Column(DateTime, default=lambda: datetime.utcnow())
+    updated_at = Column(DateTime, default=lambda: datetime.utcnow(), onupdate=lambda: datetime.utcnow())
+
+
 def get_db():
     db = SessionLocal()
     try:
