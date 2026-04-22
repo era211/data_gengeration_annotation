@@ -4,25 +4,58 @@ from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
-from passlib.context import CryptContext
 from typing import Optional
 import uuid
+import hashlib
+import logging
 
 from backend.database import get_db, User, UserRole
 
 
-router = APIRouter(prefix="/api/auth", tags=["auth"])
-pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
+logger = logging.getLogger(__name__)
 
+router = APIRouter(prefix="/api/auth", tags=["auth"])
 session_store = {}
 
+USE_BCRYPT = False
+pwd_context = None
 
-def verify_password(plain_password: str, hashed_password: str) -> bool:
-    return pwd_context.verify(plain_password, hashed_password)
+try:
+    from passlib.context import CryptContext
+    pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
+    USE_BCRYPT = True
+    logger.info("Using bcrypt for password hashing")
+except ImportError:
+    logger.warning("passlib/bcrypt not installed, using simple SHA256 hash fallback")
+
+
+def simple_hash(password: str) -> str:
+    """Simple SHA256 hash fallback when bcrypt is not available."""
+    salt = "annotation_system_salt_2024"
+    to_hash = password + salt
+    return hashlib.sha256(to_hash.encode('utf-8')).hexdigest()
+
+
+def simple_verify(plain_password: str, hashed_password: str) -> bool:
+    """Verify password using simple SHA256 hash."""
+    return simple_hash(plain_password) == hashed_password
 
 
 def get_password_hash(password: str) -> str:
-    return pwd_context.hash(password)
+    """Hash password using best available method."""
+    if USE_BCRYPT and pwd_context:
+        return pwd_context.hash(password)
+    return simple_hash(password)
+
+
+def verify_password(plain_password: str, hashed_password: str) -> bool:
+    """Verify password against hash."""
+    if USE_BCRYPT and pwd_context:
+        try:
+            return pwd_context.verify(plain_password, hashed_password)
+        except Exception:
+            pass
+    return simple_verify(plain_password, hashed_password)
 
 
 def get_user(db: Session, username: str) -> Optional[User]:
@@ -32,9 +65,12 @@ def get_user(db: Session, username: str) -> Optional[User]:
 def authenticate_user(db: Session, username: str, password: str) -> Optional[User]:
     user = get_user(db, username)
     if not user:
+        logger.info(f"Authentication failed: user '{username}' not found")
         return None
     if not verify_password(password, user.password_hash):
+        logger.info(f"Authentication failed: invalid password for user '{username}'")
         return None
+    logger.info(f"Authentication successful for user '{username}'")
     return user
 
 
@@ -108,14 +144,17 @@ class UserCreate(BaseModel):
 
 @router.post("/login")
 async def login(form_data: OAuth2PasswordRequestForm = Depends(), db: Session = Depends(get_db)):
+    logger.info(f"Login attempt for user: {form_data.username}")
+    
     user = authenticate_user(db, form_data.username, form_data.password)
     if not user:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Incorrect username or password"
+            detail="用户名或密码错误"
         )
     
     session_id = create_session(user)
+    logger.info(f"Login successful for user: {form_data.username}, role: {user.role.value}")
     
     response = JSONResponse(content={
         "success": True,
@@ -162,7 +201,7 @@ async def create_user(user: UserCreate, db: Session = Depends(get_db), current_u
     if existing:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Username already exists"
+            detail="用户名已存在"
         )
     
     new_user = User(
@@ -173,6 +212,7 @@ async def create_user(user: UserCreate, db: Session = Depends(get_db), current_u
     db.add(new_user)
     db.commit()
     db.refresh(new_user)
+    logger.info(f"New user created: {user.username}, role: {user.role.value}")
     return new_user
 
 
@@ -192,31 +232,80 @@ async def list_users(db: Session = Depends(get_db), current_user: dict = Depends
 
 
 def init_default_users(db: Session):
-    admin_user = db.query(User).filter(User.username == "admin").first()
-    if not admin_user:
-        admin_user = User(
-            username="admin",
-            password_hash=get_password_hash("admin123"),
-            role=UserRole.admin
-        )
-        db.add(admin_user)
+    """Initialize default users if they don't exist."""
+    logger.info("Checking default users...")
     
-    annotator_user = db.query(User).filter(User.username == "annotator").first()
-    if not annotator_user:
-        annotator_user = User(
-            username="annotator",
-            password_hash=get_password_hash("annotator123"),
-            role=UserRole.annotator
-        )
-        db.add(annotator_user)
+    default_users = [
+        ("admin", "admin123", UserRole.admin),
+        ("annotator", "annotator123", UserRole.annotator),
+        ("reviewer", "reviewer123", UserRole.reviewer),
+    ]
     
-    reviewer_user = db.query(User).filter(User.username == "reviewer").first()
-    if not reviewer_user:
-        reviewer_user = User(
-            username="reviewer",
-            password_hash=get_password_hash("reviewer123"),
-            role=UserRole.reviewer
-        )
-        db.add(reviewer_user)
+    for username, password, role in default_users:
+        existing = db.query(User).filter(User.username == username).first()
+        if not existing:
+            password_hash = get_password_hash(password)
+            new_user = User(
+                username=username,
+                password_hash=password_hash,
+                role=role
+            )
+            db.add(new_user)
+            logger.info(f"Created default user: {username} (role: {role.value})")
+        else:
+            logger.info(f"Default user already exists: {username}, updating password...")
+            existing.password_hash = get_password_hash(password)
+            existing.role = role
+            logger.info(f"Updated user: {username}")
     
     db.commit()
+    logger.info("Default users initialization complete")
+
+
+@router.get("/debug/users")
+async def debug_users(db: Session = Depends(get_db)):
+    """Debug endpoint to list all users (for development only)."""
+    users = db.query(User).all()
+    return {
+        "count": len(users),
+        "users": [
+            {
+                "id": u.id,
+                "username": u.username,
+                "role": u.role.value,
+                "is_active": u.is_active,
+                "password_hash_preview": u.password_hash[:20] + "..." if u.password_hash else None
+            }
+            for u in users
+        ]
+    }
+
+
+@router.post("/debug/reset-users")
+async def reset_users(db: Session = Depends(get_db)):
+    """Reset all users to default (for development only)."""
+    db.query(User).delete()
+    
+    default_users = [
+        ("admin", "admin123", UserRole.admin),
+        ("annotator", "annotator123", UserRole.annotator),
+        ("reviewer", "reviewer123", UserRole.reviewer),
+    ]
+    
+    for username, password, role in default_users:
+        new_user = User(
+            username=username,
+            password_hash=get_password_hash(password),
+            role=role
+        )
+        db.add(new_user)
+    
+    db.commit()
+    
+    return {
+        "message": "Users reset to default",
+        "users": [
+            {"username": u[0], "password": u[1], "role": u[2].value}
+            for u in default_users
+        ]
+    }

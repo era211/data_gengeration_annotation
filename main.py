@@ -57,14 +57,47 @@ def init_event_attributes():
 def init_default_users():
     """Initialize default users if they don't exist."""
     from backend.routes.auth import init_default_users as init_users
+    from backend.database import Base, engine, User
+    from sqlalchemy import inspect
+    
+    logger.info("=" * 50)
+    logger.info("Initializing database tables and users...")
+    logger.info("=" * 50)
+    
+    inspector = inspect(engine)
+    tables = inspector.get_table_names()
+    logger.info(f"Existing tables in database: {tables}")
+    
+    if 'users' not in tables:
+        logger.info("Creating 'users' table...")
+        Base.metadata.create_all(bind=engine, tables=[User.__table__])
+        logger.info("'users' table created successfully")
+    else:
+        logger.info("'users' table already exists")
+    
     db = SessionLocal()
     try:
-        init_users(db)
-        logger.info("Default users initialized")
+        user_count = db.query(User).count()
+        logger.info(f"Current user count: {user_count}")
+        
+        if user_count == 0:
+            logger.info("No users found, creating default users...")
+            init_users(db)
+            logger.info("Default users created successfully")
+        else:
+            users = db.query(User).all()
+            logger.info(f"Existing users: {[u.username for u in users]}")
+            
+            for user in users:
+                logger.info(f"  - User: {user.username}, Role: {user.role.value}, Active: {user.is_active}")
     except Exception as e:
-        logger.error(f"Error initializing default users: {e}")
+        logger.error(f"Error checking users: {e}")
+        import traceback
+        logger.error(traceback.format_exc())
     finally:
         db.close()
+    
+    logger.info("=" * 50)
 
 
 @asynccontextmanager
