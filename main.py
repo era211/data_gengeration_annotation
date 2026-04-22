@@ -7,7 +7,7 @@ from pathlib import Path
 import logging
 
 from backend.database import init_db, SessionLocal, EventAttributeDefinition
-from backend.routes import projects, datasets, generation, event_attributes
+from backend.routes import projects, datasets, generation, event_attributes, auth
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -54,10 +54,24 @@ def init_event_attributes():
         db.close()
 
 
+def init_default_users():
+    """Initialize default users if they don't exist."""
+    from backend.routes.auth import init_default_users as init_users
+    db = SessionLocal()
+    try:
+        init_users(db)
+        logger.info("Default users initialized")
+    except Exception as e:
+        logger.error(f"Error initializing default users: {e}")
+    finally:
+        db.close()
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     init_db()
     init_event_attributes()
+    init_default_users()
     yield
 
 
@@ -69,6 +83,7 @@ app = FastAPI(
 )
 
 # Register API routers
+app.include_router(auth.router)
 app.include_router(projects.router)
 app.include_router(datasets.router)
 app.include_router(generation.router)

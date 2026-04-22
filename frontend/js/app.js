@@ -17,6 +17,125 @@ const API = {
   delete: (url) => API.request('DELETE', url),
 };
 
+/* ===== Auth State ===== */
+const _authState = {
+  currentUser: null,
+  isAuthenticated: false,
+  initialized: false,
+};
+
+window.getAuthState = function() {
+  return { ..._authState };
+};
+
+window.isAnnotator = function() {
+  if (!_authState.isAuthenticated) return false;
+  const role = _authState.currentUser?.role;
+  return role === 'annotator' || role === 'admin';
+};
+
+window.isReviewer = function() {
+  if (!_authState.isAuthenticated) return false;
+  const role = _authState.currentUser?.role;
+  return role === 'reviewer' || role === 'admin';
+};
+
+window.isAdmin = function() {
+  if (!_authState.isAuthenticated) return false;
+  return _authState.currentUser?.role === 'admin';
+};
+
+async function checkAuth() {
+  try {
+    const user = await API.get('/api/auth/me');
+    _authState.currentUser = user;
+    _authState.isAuthenticated = true;
+    _authState.initialized = true;
+    updateHeaderWithUserInfo();
+    return true;
+  } catch (e) {
+    _authState.currentUser = null;
+    _authState.isAuthenticated = false;
+    _authState.initialized = true;
+    return false;
+  }
+}
+
+function updateHeaderWithUserInfo() {
+  const header = document.querySelector('.header');
+  if (!header) return;
+  
+  let userInfoEl = document.getElementById('user-info');
+  if (!userInfoEl) {
+    userInfoEl = document.createElement('div');
+    userInfoEl.id = 'user-info';
+    userInfoEl.style.cssText = 'margin-left:auto;display:flex;align-items:center;gap:12px';
+    header.appendChild(userInfoEl);
+  }
+
+  if (_authState.isAuthenticated) {
+    const roleLabels = {
+      annotator: '标注员',
+      reviewer: '审核员',
+      admin: '管理员'
+    };
+    const roleBadgeColors = {
+      annotator: 'badge-primary',
+      reviewer: 'badge-warning',
+      admin: 'badge-success'
+    };
+    const role = _authState.currentUser.role;
+    userInfoEl.innerHTML = `
+      <span class="badge ${roleBadgeColors[role]}" style="font-size:.75rem">${roleLabels[role]}</span>
+      <span style="font-size:.9rem;font-weight:500">${_authState.currentUser.username}</span>
+      <button class="btn btn-sm btn-secondary" onclick="logout()">退出登录</button>
+    `;
+  } else {
+    userInfoEl.innerHTML = `
+      <span style="font-size:.8rem;color:var(--gray-400)">Dataset Annotation Platform v1.0</span>
+    `;
+  }
+}
+
+window.login = async function(username, password) {
+  const formData = new FormData();
+  formData.append('username', username);
+  formData.append('password', password);
+  
+  try {
+    const response = await fetch('/api/auth/login', {
+      method: 'POST',
+      body: formData
+    });
+    
+    if (!response.ok) {
+      const err = await response.json().catch(() => ({ detail: '登录失败' }));
+      throw new Error(err.detail || 'Login failed');
+    }
+    
+    const result = await response.json();
+    _authState.currentUser = result.user;
+    _authState.isAuthenticated = true;
+    updateHeaderWithUserInfo();
+    return result;
+  } catch (e) {
+    throw e;
+  }
+};
+
+window.logout = async function() {
+  try {
+    await API.post('/api/auth/logout');
+  } catch (e) {
+    console.error('Logout error:', e);
+  }
+  
+  _authState.currentUser = null;
+  _authState.isAuthenticated = false;
+  updateHeaderWithUserInfo();
+  navigate('#/login');
+};
+
 /* ===== Toast ===== */
 function toast(msg, type = 'info') {
   const icons = { success: '✅', error: '❌', info: 'ℹ️' };
@@ -34,28 +153,97 @@ function toast(msg, type = 'info') {
 
 /* ===== Router ===== */
 const routes = {};
+const PUBLIC_ROUTES = ['#/login', '#/'];
+
 function register(hash, fn) { routes[hash] = fn; }
 function navigate(hash) { window.location.hash = hash; }
 
-window.addEventListener('hashchange', render);
-window.addEventListener('load', render);
+window.addEventListener('hashchange', renderWithAuth);
+window.addEventListener('load', async () => {
+  await checkAuth();
+  renderWithAuth();
+});
 
-function render() {
+async function renderWithAuth() {
   const hash = window.location.hash || '#/';
   const main = document.getElementById('main-content');
 
-  // Update active nav
   document.querySelectorAll('.header-nav a').forEach(a => {
     a.classList.toggle('active', hash.startsWith(a.getAttribute('href')));
   });
 
-  // Match route
+  if (hash === '#/login') {
+    if (_authState.isAuthenticated) {
+      navigate('#/projects');
+      return;
+    }
+    renderLoginPage(main);
+    return;
+  }
+
+  if (!_authState.isAuthenticated) {
+    navigate('#/login');
+    return;
+  }
+
   const matched = Object.keys(routes).find(r => hash === r || hash.startsWith(r + '/'));
   if (matched) {
     routes[matched](hash);
   } else {
     main.innerHTML = '<div class="empty-state"><p>页面未找到</p></div>';
   }
+}
+
+function renderLoginPage(main) {
+  main.innerHTML = `
+    <div style="display:flex;align-items:center;justify-content:center;min-height:60vh">
+      <div class="card" style="width:400px;max-width:90vw;padding:24px">
+        <div style="text-align:center;margin-bottom:24px">
+          <div style="font-size:1.5rem;font-weight:700;margin-bottom:8px">🔐 登录系统</div>
+          <div style="font-size:.9rem;color:var(--gray-500)">数据集生成与标注系统</div>
+        </div>
+        <form id="login-form">
+          <div class="form-group">
+            <label>用户名</label>
+            <input type="text" id="login-username" placeholder="请输入用户名" class="form-input" autofocus>
+          </div>
+          <div class="form-group">
+            <label>密码</label>
+            <input type="password" id="login-password" placeholder="请输入密码" class="form-input">
+          </div>
+          <button type="submit" class="btn btn-primary" style="width:100%;margin-top:8px">登 录</button>
+        </form>
+        <div style="margin-top:16px;padding:12px;background:var(--gray-50);border-radius:6px">
+          <div style="font-size:.85rem;font-weight:600;margin-bottom:8px">测试账号:</div>
+          <div style="font-size:.8rem;color:var(--gray-600);line-height:1.6">
+            <div><strong>管理员:</strong> admin / admin123</div>
+            <div><strong>标注员:</strong> annotator / annotator123</div>
+            <div><strong>审核员:</strong> reviewer / reviewer123</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  `;
+
+  const form = document.getElementById('login-form');
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const username = document.getElementById('login-username').value.trim();
+    const password = document.getElementById('login-password').value;
+    
+    if (!username || !password) {
+      toast('请输入用户名和密码', 'warning');
+      return;
+    }
+
+    try {
+      await window.login(username, password);
+      toast('登录成功', 'success');
+      navigate('#/projects');
+    } catch (e) {
+      toast(e.message || '登录失败', 'error');
+    }
+  });
 }
 
 /* ===== Chips Input Component ===== */
@@ -718,6 +906,13 @@ function renderAnnotateBody(item, project) {
 /* ----- Text Classification ----- */
 function renderClassificationAnnotation(body, item, labels) {
   const current = item.annotation?.label || null;
+  const isAnnotator = window.isAnnotator();
+  const isReviewer = window.isReviewer();
+  const isAdmin = window.isAdmin();
+  const isSubmitted = item.status === 'submitted' || item.status === 'reviewed' || item.status === 'rejected';
+  const canAnnotate = (isAnnotator || isAdmin) && !isSubmitted;
+  const canReview = (isReviewer || isAdmin) && isSubmitted;
+  
   body.innerHTML = `
     <div class="annotation-layout">
       <div>
@@ -730,7 +925,11 @@ function renderClassificationAnnotation(body, item, labels) {
           <div style="font-size:.85rem;font-weight:600;margin-bottom:12px">选择标签</div>
           <div class="label-grid" id="label-grid">
             ${labels.map(l => `
-              <button class="label-btn ${current===l?'selected':''}" onclick="selectLabel('${escHtml(l)}')">${escHtml(l)}</button>
+              <button class="label-btn ${current===l?'selected':''}" 
+                      onclick="${canAnnotate ? `selectLabel('${escHtml(l)}')` : ''}"
+                      ${!canAnnotate ? 'disabled style="opacity:.6;cursor:not-allowed"' : ''}>
+                ${escHtml(l)}
+              </button>
             `).join('')}
           </div>
         </div>
@@ -750,24 +949,33 @@ function renderClassificationAnnotation(body, item, labels) {
           </div>
           <div class="form-group">
             <label>标注人</label>
-            <input type="text" id="annotator" placeholder="你的名字" value="${item.annotator || ''}">
+            <input type="text" id="annotator" placeholder="你的名字" value="${item.annotator || ''}"
+                   ${!canAnnotate ? 'disabled style="opacity:.6;cursor:not-allowed"' : ''}>
           </div>
           <div class="form-group">
             <label>备注（可选）</label>
-            <textarea id="annotation-note" placeholder="可选备注">${item.annotation?.note || ''}</textarea>
+            <textarea id="annotation-note" placeholder="可选备注"
+                      ${!canAnnotate ? 'disabled style="opacity:.6;cursor:not-allowed"' : ''}>${item.annotation?.note || ''}</textarea>
           </div>
         </div>
         <div style="display:flex;flex-direction:column;gap:8px">
+          ${canAnnotate ? `
           <button class="btn btn-primary" onclick="submitAnnotation('classification')">✓ 保存标注</button>
-          ${item.status==='annotated'?`
+          ` : ''}
+          ${item.status==='annotated' && canAnnotate ? `
           <button class="btn btn-warning" onclick="submitItemForReview()">📤 提交审核</button>
-          `:``}
-          ${item.status==='submitted'||item.status==='reviewed'?`
+          ` : ``}
+          ${canReview ? `
           <div style="display:flex;gap:8px">
             <button class="btn btn-success" style="flex:1" onclick="reviewItem(true)">✓ 通过</button>
             <button class="btn btn-danger" style="flex:1" onclick="reviewItem(false)">✗ 拒绝</button>
           </div>
-          `:``}
+          ` : ``}
+          ${!canAnnotate && !canReview && isSubmitted ? `
+          <div style="padding:12px;background:var(--info-light);border-radius:6px;font-size:.9rem;color:var(--info)">
+            此数据已${item.status === 'submitted' ? '提交审核' : item.status === 'reviewed' ? '审核通过' : '已拒绝'}，您无权修改。
+          </div>
+          ` : ''}
         </div>
       </div>
     </div>
@@ -1203,11 +1411,21 @@ let _eventAnnotationState = {
   highlightColors: {},
   isSelectionMode: false,
   targetAttribute: null,
+  canAnnotate: true,
 };
 
 async function renderEventAnnotation(body, item, project) {
   _eventAnnotationState.data = {};
   _eventAnnotationState.selectionAnnotations = [];
+  
+  const isAnnotator = window.isAnnotator();
+  const isReviewer = window.isReviewer();
+  const isAdmin = window.isAdmin();
+  const isSubmitted = item.status === 'submitted' || item.status === 'reviewed' || item.status === 'rejected';
+  const canAnnotate = (isAnnotator || isAdmin) && !isSubmitted;
+  const canReview = (isReviewer || isAdmin) && isSubmitted;
+  
+  _eventAnnotationState.canAnnotate = canAnnotate;
   
   try {
     const [schemaResult, categoriesResult, colorsResult, selectionResult] = await Promise.all([
@@ -1245,6 +1463,9 @@ async function renderEventAnnotation(body, item, project) {
     console.error('Error loading schema:', e);
   }
 
+  const modeText = canAnnotate ? '✏️ 标注模式' : '✏️ 开启标注';
+  const modeBtnClass = _eventAnnotationState.isSelectionMode ? 'btn-primary' : 'btn-secondary';
+
   body.innerHTML = `
     <div class="event-annotation-container" id="event-annotation-root">
       <div class="layout-split" style="display:grid;grid-template-columns:1fr 1fr;gap:16px;height:calc(100vh - 220px)">
@@ -1252,6 +1473,7 @@ async function renderEventAnnotation(body, item, project) {
           <div style="display:flex;align-items:center;justify-content:space-between;padding:12px 16px;border-bottom:1px solid var(--gray-200)">
             <div style="font-size:.9rem;font-weight:600">📄 原文内容</div>
             <div style="display:flex;gap:8px">
+              ${canAnnotate ? `
               <div style="display:flex;align-items:center;gap:8px;margin-right:12px">
                 <span style="font-size:.8rem;color:var(--gray-500)">目标属性:</span>
                 <select id="quick-target-select" onchange="setQuickTarget(this.value)" style="width:auto;min-width:160px;font-size:.85rem" class="form-input">
@@ -1259,19 +1481,25 @@ async function renderEventAnnotation(body, item, project) {
                   ${renderQuickTargetOptions()}
                 </select>
               </div>
-              <button class="btn btn-sm ${_eventAnnotationState.isSelectionMode ? 'btn-primary' : 'btn-secondary'}" 
+              <button class="btn btn-sm ${modeBtnClass}" 
                       id="selection-mode-btn" onclick="toggleSelectionMode()">
-                ${_eventAnnotationState.isSelectionMode ? '✏️ 标注模式' : '✏️ 开启标注'}
+                ${_eventAnnotationState.isSelectionMode ? modeText : '✏️ 开启标注'}
               </button>
+              ` : `
+              <div style="padding:8px 12px;background:var(--info-light);border-radius:6px;font-size:.85rem;color:var(--info)">
+                ${isSubmitted ? '已提交审核，仅可查看' : '您没有标注权限'}
+              </div>
+              `}
             </div>
           </div>
           <div id="text-content-area" style="flex:1;overflow-y:auto;padding:16px">
             <div id="selectable-text" 
                  class="annotation-content-card" 
-                 style="white-space:pre-wrap;line-height:1.8;user-select:text;position:relative">
+                 style="white-space:pre-wrap;line-height:1.8;${canAnnotate ? 'user-select:text' : 'user-select:none'};position:relative">
               ${escHtml(item.content.text || item.content.prompt || JSON.stringify(item.content))}
             </div>
           </div>
+          ${canAnnotate ? `
           <div id="selection-toolbar" style="display:none;padding:12px;border-top:1px solid var(--gray-200);background:var(--gray-50)">
             <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
               <div style="display:flex;align-items:center;gap:8px">
@@ -1298,6 +1526,7 @@ async function renderEventAnnotation(body, item, project) {
               </div>
             </div>
           </div>
+          ` : ''}
         </div>
 
         <div class="card" style="display:flex;flex-direction:column;height:100%;overflow:hidden">
@@ -1315,21 +1544,29 @@ async function renderEventAnnotation(body, item, project) {
           <div style="padding:12px 16px;border-top:1px solid var(--gray-200);background:var(--gray-50)">
             <div class="form-group" style="margin-bottom:12px">
               <label style="font-size:.85rem">标注人</label>
-              <input type="text" id="event-annotator" placeholder="你的名字" value="${item.annotator || ''}" style="height:36px;font-size:.9rem">
+              <input type="text" id="event-annotator" placeholder="你的名字" value="${item.annotator || ''}" 
+                     style="height:36px;font-size:.9rem"
+                     ${!canAnnotate ? 'disabled style="opacity:.6;cursor:not-allowed"' : ''}>
             </div>
             <div style="display:flex;gap:8px">
+              ${canAnnotate ? `
               <button class="btn btn-primary" style="flex:1" onclick="saveEventAnnotation()">✓ 保存标注</button>
               <button class="btn btn-secondary" onclick="resetEventAnnotation()">↺ 重置</button>
+              ` : `
+              <div style="padding:12px;background:var(--info-light);border-radius:6px;font-size:.9rem;color:var(--info);flex:1;text-align:center">
+                ${isSubmitted ? '已提交审核，仅可查看' : '您没有标注权限'}
+              </div>
+              `}
             </div>
-            ${item.status==='annotated'?`
+            ${item.status==='annotated' && canAnnotate ? `
             <button class="btn btn-warning" style="width:100%;margin-top:8px" onclick="submitItemForReview()">📤 提交审核</button>
-            `:``}
-            ${item.status==='submitted'||item.status==='reviewed'?`
+            ` : ``}
+            ${canReview ? `
             <div style="display:flex;gap:8px;margin-top:8px">
               <button class="btn btn-success" style="flex:1" onclick="reviewEventItem(true)">✓ 通过</button>
               <button class="btn btn-danger" style="flex:1" onclick="reviewEventItem(false)">✗ 拒绝</button>
             </div>
-            `:``}
+            ` : ``}
           </div>
         </div>
       </div>
@@ -1564,18 +1801,22 @@ async function quickFillSelection(selectedText, startOffset, endOffset) {
   }
 }
 
-function scrollToAttribute(categoryId, attributeId) {
-  setTimeout(() => {
-    const attrContainer = document.querySelector(`[data-category="${categoryId}"][data-attr="${attributeId}"]`);
-    if (attrContainer) {
-      attrContainer.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      attrContainer.style.transition = 'background-color 0.3s';
-      attrContainer.style.backgroundColor = 'var(--primary-light)';
-      setTimeout(() => {
-        attrContainer.style.backgroundColor = '';
-      }, 1500);
-    }
-  }, 100);
+function scrollToAttribute(categoryId, attributeId, maxAttempts = 10) {
+  if (maxAttempts <= 0) return;
+  
+  const attrContainer = document.querySelector(`[data-category="${categoryId}"][data-attr="${attributeId}"]`);
+  if (attrContainer) {
+    attrContainer.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    attrContainer.style.transition = 'background-color 0.3s';
+    attrContainer.style.backgroundColor = 'var(--primary-light)';
+    setTimeout(() => {
+      attrContainer.style.backgroundColor = '';
+    }, 1500);
+  } else {
+    setTimeout(() => {
+      scrollToAttribute(categoryId, attributeId, maxAttempts - 1);
+    }, 100);
+  }
 }
 
 function showSelectionToolbar(selectedText) {
@@ -1843,15 +2084,18 @@ function renderDynamicAttributeInput(categoryId, attr, value) {
   const requiredMark = attr.required ? '<span style="color:var(--danger)">*</span>' : '';
   const id = `attr-${categoryId}-${attr.id}`;
   const supportSelection = attr.support_selection;
+  const canAnnotate = _eventAnnotationState.canAnnotate;
+  const disabledAttr = !canAnnotate ? 'disabled' : '';
+  const disabledStyle = !canAnnotate ? 'style="opacity:.6;cursor:not-allowed"' : '';
 
   let inputHtml = '';
 
   if (attr.type === 'text' || attr.type === 'string') {
     inputHtml = `<input type="text" id="${id}" value="${escHtml(value || '')}" placeholder="请输入${attr.name}" 
-                    onchange="updateEventAttribute('${categoryId}', '${attr.id}', this.value)" class="form-input">`;
+                    onchange="updateEventAttribute('${categoryId}', '${attr.id}', this.value)" class="form-input" ${disabledAttr}>`;
   } else if (attr.type === 'textarea') {
     inputHtml = `<textarea id="${id}" rows="3" placeholder="请输入${attr.name}" 
-                    onchange="updateEventAttribute('${categoryId}', '${attr.id}', this.value)" class="form-input">${escHtml(value || '')}</textarea>`;
+                    onchange="updateEventAttribute('${categoryId}', '${attr.id}', this.value)" class="form-input" ${disabledAttr}>${escHtml(value || '')}</textarea>`;
   } else if (attr.type === 'number' || attr.type === 'slider') {
     if (attr.type === 'slider') {
       inputHtml = `
@@ -1859,27 +2103,27 @@ function renderDynamicAttributeInput(categoryId, attr, value) {
           <input type="range" id="${id}" min="${attr.min_value || 0}" max="${attr.max_value || 1}" step="${attr.step || 0.1}" 
                  value="${value !== undefined && value !== null ? value : 0}"
                  oninput="document.getElementById('${id}-value').textContent = this.value; updateEventAttribute('${categoryId}', '${attr.id}', parseFloat(this.value))"
-                 style="flex:1">
+                 style="flex:1" ${disabledAttr}>
           <span id="${id}-value" style="min-width:36px;text-align:center;font-weight:500">${value !== undefined && value !== null ? value : 0}</span>
         </div>
       `;
     } else {
       inputHtml = `<input type="number" id="${id}" value="${value !== undefined && value !== null ? value : ''}" step="0.01" 
                       placeholder="请输入${attr.name}" 
-                      onchange="updateEventAttribute('${categoryId}', '${attr.id}', parseFloat(this.value) || null)" class="form-input">`;
+                      onchange="updateEventAttribute('${categoryId}', '${attr.id}', parseFloat(this.value) || null)" class="form-input" ${disabledAttr}>`;
     }
   } else if (attr.type === 'checkbox' || attr.type === 'boolean') {
     inputHtml = `
-      <label style="display:flex;align-items:center;gap:8px;cursor:pointer;padding:8px 12px;background:var(--gray-50);border-radius:6px">
+      <label style="display:flex;align-items:center;gap:8px;${!canAnnotate ? 'cursor:not-allowed;opacity:.6' : 'cursor:pointer'};padding:8px 12px;background:var(--gray-50);border-radius:6px">
         <input type="checkbox" id="${id}" ${value ? 'checked' : ''} 
-               onchange="updateEventAttribute('${categoryId}', '${attr.id}', this.checked)">
+               onchange="updateEventAttribute('${categoryId}', '${attr.id}', this.checked)" ${disabledAttr}>
         <span style="font-weight:500">${value ? '已启用' : '未启用'}</span>
       </label>
     `;
   } else if (attr.type === 'select') {
     const options = attr.options || [];
     inputHtml = `
-      <select id="${id}" onchange="updateEventAttribute('${categoryId}', '${attr.id}', this.value)" class="form-input">
+      <select id="${id}" onchange="updateEventAttribute('${categoryId}', '${attr.id}', this.value)" class="form-input" ${disabledAttr}>
         <option value="">请选择${attr.name}</option>
         ${options.map(opt => `
           <option value="${escHtml(opt.value)}" ${value === opt.value ? 'selected' : ''}>${escHtml(opt.label)}</option>
@@ -1888,10 +2132,10 @@ function renderDynamicAttributeInput(categoryId, attr, value) {
     `;
   } else if (attr.type === 'datetime' || attr.type === 'datetime-local') {
     inputHtml = `<input type="datetime-local" id="${id}" value="${value || ''}" 
-                    onchange="updateEventAttribute('${categoryId}', '${attr.id}', this.value)" class="form-input">`;
+                    onchange="updateEventAttribute('${categoryId}', '${attr.id}', this.value)" class="form-input" ${disabledAttr}>`;
   } else if (attr.type === 'date') {
     inputHtml = `<input type="date" id="${id}" value="${value || ''}" 
-                    onchange="updateEventAttribute('${categoryId}', '${attr.id}', this.value)" class="form-input">`;
+                    onchange="updateEventAttribute('${categoryId}', '${attr.id}', this.value)" class="form-input" ${disabledAttr}>`;
   } else if (attr.type === 'tag_select') {
     const selectedValues = Array.isArray(value) ? value : [];
     const options = attr.options || [];
@@ -1902,12 +2146,13 @@ function renderDynamicAttributeInput(categoryId, attr, value) {
         <div class="tag-select-container" id="${id}" data-category="${categoryId}" data-attr="${attr.id}" data-multi="true">
           <div class="selected-tags" id="${id}-tags">
             ${selectedValues.map(val => `
-              <span class="tag-chip">
+              <span class="tag-chip" ${!canAnnotate ? 'style="opacity:.6"' : ''}>
                 ${escHtml(val)}
-                <button type="button" onclick="removeTag('${id}', '${escHtml(val)}')">×</button>
+                ${canAnnotate ? `<button type="button" onclick="removeTag('${id}', '${escHtml(val)}')">×</button>` : ''}
               </span>
             `).join('')}
           </div>
+          ${canAnnotate ? `
           <select class="form-input" style="margin-top:8px" onchange="addTagFromSelect('${id}', this.value); this.value=''">
             <option value="">添加标签...</option>
             ${options.filter(opt => !selectedValues.includes(opt.value)).map(opt => `
@@ -1915,11 +2160,12 @@ function renderDynamicAttributeInput(categoryId, attr, value) {
             `).join('')}
             ${attr.allow_custom ? '<option value="_custom_">+ 自定义标签</option>' : ''}
           </select>
+          ` : ''}
         </div>
       `;
     } else {
       inputHtml = `
-        <select id="${id}" onchange="updateEventAttribute('${categoryId}', '${attr.id}', this.value)" class="form-input">
+        <select id="${id}" onchange="updateEventAttribute('${categoryId}', '${attr.id}', this.value)" class="form-input" ${disabledAttr}>
           <option value="">请选择${attr.name}</option>
           ${options.map(opt => `
             <option value="${escHtml(opt.value)}" ${value === opt.value ? 'selected' : ''}>${escHtml(opt.label)}</option>
@@ -1938,7 +2184,8 @@ function renderDynamicAttributeInput(categoryId, attr, value) {
               <select class="form-input cascade-select" 
                       id="${id}-level-${level.level}"
                       data-level="${level.level}"
-                      onchange="handleCascadeChange('${categoryId}', '${attr.id}', ${level.level}, this.value)">
+                      onchange="handleCascadeChange('${categoryId}', '${attr.id}', ${level.level}, this.value)"
+                      ${disabledAttr}>
                 <option value="">请选择${level.name}</option>
                 ${level.level === 1 ? (level.options || []).map(opt => `
                   <option value="${escHtml(opt.value)}">${escHtml(opt.label)}</option>
@@ -1967,21 +2214,25 @@ function renderDynamicAttributeInput(categoryId, attr, value) {
                     </div>
                   `).join('')}
                 </div>
+                ${canAnnotate ? `
                 <button type="button" class="btn btn-sm btn-secondary" 
                         onclick="removeEntity('${id}', ${idx})" style="padding:4px 8px">✕</button>
+                ` : ''}
               </div>
             </div>
           `).join('')}
         </div>
+        ${canAnnotate ? `
         <button type="button" class="btn btn-sm btn-secondary" style="width:100%;margin-top:8px"
                 onclick="openEntityModal('${id}', '${categoryId}', '${attr.id}', ${JSON.stringify(fields).replace(/"/g, '&quot;')})">
           + 添加${attr.name}
         </button>
+        ` : ''}
       </div>
     `;
   } else {
     inputHtml = `<input type="text" id="${id}" value="${escHtml(value || '')}" placeholder="请输入${attr.name}" 
-                    onchange="updateEventAttribute('${categoryId}', '${attr.id}', this.value)" class="form-input">`;
+                    onchange="updateEventAttribute('${categoryId}', '${attr.id}', this.value)" class="form-input" ${disabledAttr}>`;
   }
 
   return `
