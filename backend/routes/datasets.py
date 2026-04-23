@@ -43,6 +43,22 @@ def list_datasets(project_id: int, db: Session = Depends(get_db)):
     return [_dataset_out(ds, db) for ds in datasets]
 
 
+@router.get("/all", response_model=list[DatasetOut])
+def list_all_datasets(
+    status: str = None,
+    db: Session = Depends(get_db)
+):
+    query = db.query(Dataset)
+    if status:
+        try:
+            dataset_status = DatasetStatus(status)
+            query = query.filter(Dataset.status == dataset_status)
+        except ValueError:
+            pass
+    datasets = query.order_by(Dataset.updated_at.desc()).all()
+    return [_dataset_out(ds, db) for ds in datasets]
+
+
 @router.post("/project/{project_id}", response_model=DatasetOut, status_code=201)
 def create_dataset(project_id: int, data: DatasetCreate, db: Session = Depends(get_db)):
     project = db.query(Project).filter(Project.id == project_id).first()
@@ -143,6 +159,48 @@ def annotate_item(dataset_id: int, item_id: int, data: DataItemAnnotate, db: Ses
     item.annotation = data.annotation
     item.annotator = data.annotator
     item.status = AnnotationStatus.annotated
+    db.commit()
+    db.refresh(item)
+    return item
+
+
+@router.post("/{dataset_id}/items/{item_id}/review", response_model=DataItemOut)
+def review_item(
+    dataset_id: int, 
+    item_id: int, 
+    approved: bool,
+    reject_reason: str = None,
+    db: Session = Depends(get_db)
+):
+    ds = db.query(Dataset).filter(Dataset.id == dataset_id).first()
+    if not ds:
+        raise HTTPException(status_code=404, detail="Dataset not found")
+    
+    if ds.status != DatasetStatus.submitted:
+        raise HTTPException(
+            status_code=400, 
+            detail="Cannot review: dataset is not in submitted status"
+        )
+    
+    item = db.query(DataItem).filter(DataItem.id == item_id, DataItem.dataset_id == dataset_id).first()
+    if not item:
+        raise HTTPException(status_code=404, detail="Item not found")
+    
+    if item.status != AnnotationStatus.annotated and item.status != AnnotationStatus.submitted:
+        raise HTTPException(
+            status_code=400, 
+            detail="Cannot review: item is not in annotated or submitted status"
+        )
+    
+    if approved:
+        item.status = AnnotationStatus.reviewed
+    else:
+        item.status = AnnotationStatus.rejected
+        if item.annotation is None:
+            item.annotation = {}
+        if reject_reason:
+            item.annotation["reject_reason"] = reject_reason
+    
     db.commit()
     db.refresh(item)
     return item
@@ -317,6 +375,48 @@ def annotate_item(dataset_id: int, item_id: int, data: DataItemAnnotate, db: Ses
     item.annotation = data.annotation
     item.annotator = data.annotator
     item.status = AnnotationStatus.annotated
+    db.commit()
+    db.refresh(item)
+    return item
+
+
+@router.post("/{dataset_id}/items/{item_id}/review", response_model=DataItemOut)
+def review_item(
+    dataset_id: int, 
+    item_id: int, 
+    approved: bool,
+    reject_reason: str = None,
+    db: Session = Depends(get_db)
+):
+    ds = db.query(Dataset).filter(Dataset.id == dataset_id).first()
+    if not ds:
+        raise HTTPException(status_code=404, detail="Dataset not found")
+    
+    if ds.status != DatasetStatus.submitted:
+        raise HTTPException(
+            status_code=400, 
+            detail="Cannot review: dataset is not in submitted status"
+        )
+    
+    item = db.query(DataItem).filter(DataItem.id == item_id, DataItem.dataset_id == dataset_id).first()
+    if not item:
+        raise HTTPException(status_code=404, detail="Item not found")
+    
+    if item.status != AnnotationStatus.annotated and item.status != AnnotationStatus.submitted:
+        raise HTTPException(
+            status_code=400, 
+            detail="Cannot review: item is not in annotated or submitted status"
+        )
+    
+    if approved:
+        item.status = AnnotationStatus.reviewed
+    else:
+        item.status = AnnotationStatus.rejected
+        if item.annotation is None:
+            item.annotation = {}
+        if reject_reason:
+            item.annotation["reject_reason"] = reject_reason
+    
     db.commit()
     db.refresh(item)
     return item
