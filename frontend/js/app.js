@@ -173,6 +173,80 @@ window.addEventListener('load', async () => {
   renderWithAuth();
 });
 
+function updateNavigationVisibility() {
+  const isAnnotator = window.isAnnotator();
+  const isReviewer = window.isReviewer();
+  const isAdmin = window.isAdmin();
+  
+  const reviewNavLink = document.getElementById('review-nav-link');
+  const projectsNavLink = document.querySelector('.header-nav a[href="#/projects"]');
+  const usersNavLink = document.getElementById('users-nav-link');
+  const helpNavLink = document.getElementById('help-nav-link');
+  
+  if (reviewNavLink) {
+    if (isAnnotator) {
+      reviewNavLink.style.display = 'none';
+    } else {
+      reviewNavLink.style.display = '';
+    }
+  }
+  
+  if (projectsNavLink) {
+    if (isReviewer && !isAdmin) {
+      projectsNavLink.style.display = 'none';
+    } else {
+      projectsNavLink.style.display = '';
+    }
+  }
+  
+  if (usersNavLink) {
+    if (isAdmin) {
+      usersNavLink.style.display = '';
+    } else {
+      usersNavLink.style.display = 'none';
+    }
+  }
+  
+  if (helpNavLink) {
+    helpNavLink.style.display = '';
+  }
+}
+
+function getRoleBasedRedirect() {
+  const isAnnotator = window.isAnnotator();
+  const isReviewer = window.isReviewer();
+  const isAdmin = window.isAdmin();
+  
+  if (isReviewer && !isAdmin) {
+    return '#/review';
+  }
+  return '#/projects';
+}
+
+function isPageAccessible(hash) {
+  const isAnnotator = window.isAnnotator();
+  const isReviewer = window.isReviewer();
+  const isAdmin = window.isAdmin();
+  
+  const annotatorPages = ['#/', '#/projects', '#/project', '#/dataset', '#/annotate', '#/help'];
+  const reviewerPages = ['#/', '#/review', '#/review-dataset', '#/help'];
+  const adminPages = ['#/', '#/projects', '#/project', '#/dataset', '#/annotate', '#/review', '#/review-dataset', '#/users', '#/help'];
+  
+  if (isAdmin) {
+    return true;
+  }
+  
+  if (isReviewer) {
+    return reviewerPages.some(p => hash === p || hash.startsWith(p + '/'));
+  }
+  
+  if (isAnnotator) {
+    return annotatorPages.some(p => hash === p || hash.startsWith(p + '/'));
+  }
+  
+  return false;
+}
+
 async function renderWithAuth() {
   const hash = window.location.hash || '#/';
   const main = document.getElementById('main-content');
@@ -183,7 +257,7 @@ async function renderWithAuth() {
 
   if (hash === '#/login') {
     if (_authState.isAuthenticated) {
-      navigate('#/projects');
+      navigate(getRoleBasedRedirect());
       return;
     }
     renderLoginPage(main);
@@ -192,7 +266,7 @@ async function renderWithAuth() {
 
   if (hash === '#/register') {
     if (_authState.isAuthenticated) {
-      navigate('#/projects');
+      navigate(getRoleBasedRedirect());
       return;
     }
     renderRegisterPage(main);
@@ -201,6 +275,18 @@ async function renderWithAuth() {
 
   if (!_authState.isAuthenticated) {
     navigate('#/login');
+    return;
+  }
+
+  updateNavigationVisibility();
+
+  if (!isPageAccessible(hash)) {
+    navigate(getRoleBasedRedirect());
+    return;
+  }
+
+  if (hash === '#' || hash === '#/') {
+    navigate(getRoleBasedRedirect());
     return;
   }
 
@@ -468,6 +554,490 @@ const DATASET_STATUS_BADGE = {
   reviewed: 'badge-success',
   rejected: 'badge-danger',
 };
+
+/* =====================================================================
+   PAGE: User Management (#/users)
+   ===================================================================== */
+register('#/users', renderUsersPage);
+
+const ROLE_LABELS = {
+  admin: '管理员',
+  annotator: '标注员',
+  reviewer: '审核员'
+};
+
+const ROLE_BADGE = {
+  admin: 'badge-danger',
+  annotator: 'badge-primary',
+  reviewer: 'badge-warning'
+};
+
+async function renderUsersPage() {
+  const main = document.getElementById('main-content');
+  main.innerHTML = `<div class="spinner" style="margin:60px auto;display:block"></div>`;
+
+  const users = await API.get('/api/auth/users').catch(() => []);
+
+  main.innerHTML = `
+    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:24px">
+      <div>
+        <h1 style="font-size:1.5rem;font-weight:700">用户管理</h1>
+        <p style="color:var(--gray-500);font-size:.9rem;margin-top:4px">管理系统用户和角色权限</p>
+      </div>
+      <button class="btn btn-primary" onclick="showCreateUserModal()">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+        新建用户
+      </button>
+    </div>
+
+    ${users.length === 0 ? `
+      <div class="empty-state">
+        <svg width="64" height="64" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="12" cy="7" r="4"/><path d="M5 21v-2a7 7 0 0 1 14 0v2"/></svg>
+        <p>还没有用户</p>
+      </div>
+    ` : `
+      <div class="card">
+        <div class="card-header">
+          <span class="card-title">用户列表 (${users.length})</span>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>ID</th>
+                <th>用户名</th>
+                <th>角色</th>
+                <th>状态</th>
+                <th>创建时间</th>
+                <th>操作</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${users.map(u => `
+                <tr>
+                  <td>${u.id}</td>
+                  <td style="font-weight:500">${escHtml(u.username)}</td>
+                  <td><span class="badge ${ROLE_BADGE[u.role]}">${ROLE_LABELS[u.role]}</span></td>
+                  <td><span class="badge ${u.is_active ? 'badge-success' : 'badge-danger'}">${u.is_active ? '正常' : '禁用'}</span></td>
+                  <td style="color:var(--gray-500)">${fmtDate(u.created_at)}</td>
+                  <td>
+                    <button class="btn btn-sm btn-secondary" onclick="showEditUserModal(${u.id}, '${escHtml(u.username)}', '${u.role}')">编辑</button>
+                    <button class="btn btn-sm btn-danger-outline" onclick="deleteUser(${u.id}, '${escHtml(u.username)}')" ${u.username === 'admin' ? 'disabled' : ''}>删除</button>
+                  </td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    `}
+  `;
+}
+
+window.showCreateUserModal = function () {
+  openModal(`
+    <div class="modal-title">新建用户</div>
+    <div class="form-group">
+      <label>用户名 *</label>
+      <input type="text" id="cu-username" placeholder="请输入用户名（至少3个字符）">
+    </div>
+    <div class="form-group">
+      <label>密码 *</label>
+      <input type="password" id="cu-password" placeholder="请输入密码（至少4个字符）">
+    </div>
+    <div class="form-group">
+      <label>确认密码 *</label>
+      <input type="password" id="cu-confirm" placeholder="请再次输入密码">
+    </div>
+    <div class="form-group">
+      <label>角色 *</label>
+      <select id="cu-role">
+        <option value="annotator">标注员</option>
+        <option value="reviewer">审核员</option>
+        <option value="admin">管理员</option>
+      </select>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-secondary" onclick="closeModal()">取消</button>
+      <button class="btn btn-primary" onclick="doCreateUser()">创建</button>
+    </div>
+  `);
+};
+
+window.doCreateUser = async function () {
+  const username = document.getElementById('cu-username').value.trim();
+  const password = document.getElementById('cu-password').value;
+  const confirm = document.getElementById('cu-confirm').value;
+  const role = document.getElementById('cu-role').value;
+
+  if (!username || !password || !confirm) {
+    toast('请填写所有必填项', 'warning');
+    return;
+  }
+
+  if (username.length < 3) {
+    toast('用户名至少需要3个字符', 'warning');
+    return;
+  }
+
+  if (password.length < 4) {
+    toast('密码至少需要4个字符', 'warning');
+    return;
+  }
+
+  if (password !== confirm) {
+    toast('两次密码输入不一致', 'warning');
+    return;
+  }
+
+  try {
+    await API.post('/api/auth/users', {
+      username,
+      password,
+      confirmPassword: confirm,
+      role
+    });
+    closeModal();
+    toast('用户创建成功', 'success');
+    renderUsersPage();
+  } catch (e) {
+    toast(e.message || '创建失败', 'error');
+  }
+};
+
+window.showEditUserModal = function (id, username, role) {
+  openModal(`
+    <div class="modal-title">编辑用户 - ${escHtml(username)}</div>
+    <div class="form-group">
+      <label>新密码（留空则不修改）</label>
+      <input type="password" id="eu-password" placeholder="请输入新密码">
+    </div>
+    <div class="form-group">
+      <label>确认新密码</label>
+      <input type="password" id="eu-confirm" placeholder="请再次输入新密码">
+    </div>
+    <div class="form-group">
+      <label>角色</label>
+      <select id="eu-role">
+        <option value="annotator" ${role === 'annotator' ? 'selected' : ''}>标注员</option>
+        <option value="reviewer" ${role === 'reviewer' ? 'selected' : ''}>审核员</option>
+        <option value="admin" ${role === 'admin' ? 'selected' : ''}>管理员</option>
+      </select>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-secondary" onclick="closeModal()">取消</button>
+      <button class="btn btn-primary" onclick="doEditUser(${id})">保存</button>
+    </div>
+  `);
+};
+
+window.doEditUser = async function (id) {
+  const password = document.getElementById('eu-password').value;
+  const confirm = document.getElementById('eu-confirm').value;
+  const role = document.getElementById('eu-role').value;
+
+  if (password && password.length < 4) {
+    toast('密码至少需要4个字符', 'warning');
+    return;
+  }
+
+  if (password && password !== confirm) {
+    toast('两次密码输入不一致', 'warning');
+    return;
+  }
+
+  try {
+    const updateData = { role };
+    if (password) {
+      updateData.password = password;
+      updateData.confirmPassword = confirm;
+    }
+    await API.put(`/api/auth/users/${id}`, updateData);
+    closeModal();
+    toast('用户更新成功', 'success');
+    renderUsersPage();
+  } catch (e) {
+    toast(e.message || '更新失败', 'error');
+  }
+};
+
+window.deleteUser = async function (id, username) {
+  if (!confirm(`确定要删除用户 "${username}" 吗？此操作不可撤销。`)) {
+    return;
+  }
+
+  try {
+    await API.delete(`/api/auth/users/${id}`);
+    toast('用户删除成功', 'success');
+    renderUsersPage();
+  } catch (e) {
+    toast(e.message || '删除失败', 'error');
+  }
+};
+
+/* =====================================================================
+   PAGE: Help (#/help)
+   ===================================================================== */
+register('#/help', renderHelpPage);
+
+const TASK_GUIDES = {
+  text_classification: {
+    name: '文本分类标注',
+    description: '将文本按照预设的标签进行分类',
+    steps: [
+      { title: '阅读文本', content: '仔细阅读需要分类的文本内容，理解文本的含义。' },
+      { title: '选择标签', content: '根据文本内容，从预定义的标签列表中选择最合适的分类标签。点击标签按钮即可选择。' },
+      { title: '保存标注', content: '确认标签选择正确后，点击"保存标注"按钮保存标注结果。' },
+      { title: '提交审核', content: '所有数据标注完成后，可以点击"提交审核"按钮将整个数据集提交给审核员审核。' }
+    ],
+    tips: [
+      '如果文本内容不明确，可以与项目负责人沟通确认。',
+      '同一类型的文本应该保持一致的分类标准。',
+      '如果没有合适的标签，请及时联系管理员添加新标签。'
+    ]
+  },
+  ner: {
+    name: '命名实体识别标注',
+    description: '标注文本中的实体及其类型',
+    steps: [
+      { title: '阅读文本', content: '仔细阅读文本内容，识别其中的实体。' },
+      { title: '选中文本', content: '用鼠标选中文本中需要标注的实体部分。' },
+      { title: '选择实体类型', content: '从弹出的标签列表中选择对应的实体类型。' },
+      { title: '保存标注', content: '所有实体标注完成后，点击"保存标注"按钮保存结果。' }
+    ],
+    tips: [
+      '实体应该是连续的文本片段。',
+      '同一实体在不同上下文中可能属于不同类型，需要根据具体语境判断。',
+      '注意标注实体的边界，不要包含多余的空格或标点符号。'
+    ]
+  },
+  qa: {
+    name: '问答标注',
+    description: '根据上下文回答问题',
+    steps: [
+      { title: '阅读上下文', content: '仔细阅读提供的上下文信息，理解背景知识。' },
+      { title: '理解问题', content: '明确需要回答的问题，确定问题的核心。' },
+      { title: '填写答案', content: '根据上下文内容，在答案框中填写准确的答案。' },
+      { title: '保存标注', content: '确认答案正确后，点击"保存标注"按钮。' }
+    ],
+    tips: [
+      '答案应该直接来自于上下文内容。',
+      '答案要简洁准确，不要添加额外信息。',
+      '如果上下文没有明确答案，请联系项目负责人。'
+    ]
+  },
+  instruction_tuning: {
+    name: '指令微调标注',
+    description: '根据指令生成期望的模型输出',
+    steps: [
+      { title: '理解指令', content: '仔细阅读需要执行的指令，明确任务要求。' },
+      { title: '查看输入', content: '查看提供的输入内容（如果有）。' },
+      { title: '填写输出', content: '根据指令要求，填写期望的模型输出。' },
+      { title: '保存标注', content: '检查输出符合指令要求后，点击"保存标注"按钮。' }
+    ],
+    tips: [
+      '输出应该严格遵循指令的格式和内容要求。',
+      '确保输出的语言风格和质量符合预期。',
+      '对于生成类任务，输出应该自然流畅。'
+    ]
+  },
+  text_generation: {
+    name: '文本生成标注',
+    description: '根据提示词生成期望的文本',
+    steps: [
+      { title: '理解提示词', content: '仔细阅读生成提示词，理解生成要求。' },
+      { title: '填写生成内容', content: '根据提示词要求，填写期望的生成文本。' },
+      { title: '检查质量', content: '检查生成内容的质量，确保符合要求。' },
+      { title: '保存标注', content: '确认无误后，点击"保存标注"按钮。' }
+    ],
+    tips: [
+      '生成内容应该符合提示词的主题和风格要求。',
+      '注意文本的连贯性和逻辑性。',
+      '根据任务类型调整文本长度。'
+    ]
+  },
+  event_annotation: {
+    name: '事件属性标注',
+    description: '标注事件的各种属性信息',
+    steps: [
+      { title: '填写基本信息', content: '填写事件的标题、摘要等基本信息。' },
+      { title: '填写时间属性', content: '填写事件发生的时间信息（日期、时间、精度）。' },
+      { title: '填写地点属性', content: '填写事件发生的地点信息。' },
+      { title: '填写参与者', content: '填写事件的参与者信息。' },
+      { title: '选择事件类型', content: '选择事件的类型和严重程度。' },
+      { title: '填写其他属性', content: '填写因果关系、情感倾向等其他属性。' },
+      { title: '保存标注', content: '检查所有属性后，点击"保存标注"按钮。' }
+    ],
+    tips: [
+      '根据文本中的实际信息填写，不要猜测。',
+      '不确定的信息可以留空。',
+      '事件类型选择要符合项目定义的分类标准。'
+    ]
+  }
+};
+
+const GENERAL_HELP = {
+  user_roles: {
+    title: '用户角色说明',
+    content: `
+      <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:16px">
+        <div class="card" style="margin:0">
+          <div style="font-weight:600;color:var(--primary);margin-bottom:8px">📝 标注员</div>
+          <div style="font-size:.85rem;color:var(--gray-600);line-height:1.6">
+            <strong>职责：</strong>进行数据标注和提交审核<br>
+            <strong>权限：</strong><br>
+            • 查看和管理自己的项目<br>
+            • 进行数据标注<br>
+            • 提交数据集审核<br>
+            • 查看标注历史
+          </div>
+        </div>
+        <div class="card" style="margin:0">
+          <div style="font-weight:600;color:var(--warning);margin-bottom:8px">🔍 审核员</div>
+          <div style="font-size:.85rem;color:var(--gray-600);line-height:1.6">
+            <strong>职责：</strong>审核已提交的数据<br>
+            <strong>权限：</strong><br>
+            • 查看待审核的数据集<br>
+            • 快速审核（整批通过/退回）<br>
+            • 逐条审核（逐条通过/拒绝）<br>
+            • 填写审核意见
+          </div>
+        </div>
+        <div class="card" style="margin:0">
+          <div style="font-weight:600;color:var(--danger);margin-bottom:8px">👑 管理员</div>
+          <div style="font-size:.85rem;color:var(--gray-600);line-height:1.6">
+            <strong>职责：</strong>管理系统和用户<br>
+            <strong>权限：</strong><br>
+            • 创建和管理项目<br>
+            • 创建和管理用户<br>
+            • 配置系统参数<br>
+            • 查看所有统计信息
+          </div>
+        </div>
+      </div>
+    `
+  },
+  workflow: {
+    title: '工作流程说明',
+    content: `
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:16px">
+        <div style="flex:1;text-align:center;padding:16px;background:var(--primary-light);border-radius:8px">
+          <div style="font-size:2rem;margin-bottom:8px">📝</div>
+          <div style="font-weight:600;margin-bottom:4px">1. 标注员标注</div>
+          <div style="font-size:.85rem;color:var(--gray-600)">标注员完成数据标注</div>
+        </div>
+        <div style="font-size:1.5rem;color:var(--gray-400)">→</div>
+        <div style="flex:1;text-align:center;padding:16px;background:var(--warning-light);border-radius:8px">
+          <div style="font-size:2rem;margin-bottom:8px">📤</div>
+          <div style="font-weight:600;margin-bottom:4px">2. 提交审核</div>
+          <div style="font-size:.85rem;color:var(--gray-600)">标注完成后提交审核</div>
+        </div>
+        <div style="font-size:1.5rem;color:var(--gray-400)">→</div>
+        <div style="flex:1;text-align:center;padding:16px;background:var(--info-light);border-radius:8px">
+          <div style="font-size:2rem;margin-bottom:8px">🔍</div>
+          <div style="font-weight:600;margin-bottom:4px">3. 审核员审核</div>
+          <div style="font-size:.85rem;color:var(--gray-600)">审核员进行审核</div>
+        </div>
+        <div style="font-size:1.5rem;color:var(--gray-400)">→</div>
+        <div style="flex:1;text-align:center;padding:16px;background:var(--success-light);border-radius:8px">
+          <div style="font-size:2rem;margin-bottom:8px">✓</div>
+          <div style="font-weight:600;margin-bottom:4px">4. 审核完成</div>
+          <div style="font-size:.85rem;color:var(--gray-600)">通过/退回修改</div>
+        </div>
+      </div>
+    `
+  }
+};
+
+async function renderHelpPage() {
+  const main = document.getElementById('main-content');
+  main.innerHTML = `<div class="spinner" style="margin:60px auto;display:block"></div>`;
+
+  const projects = await API.get('/api/projects').catch(() => []);
+
+  main.innerHTML = `
+    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:24px">
+      <div>
+        <h1 style="font-size:1.5rem;font-weight:700">帮助中心</h1>
+        <p style="color:var(--gray-500);font-size:.9rem;margin-top:4px">系统使用说明和标注指南</p>
+      </div>
+    </div>
+
+    <div class="grid grid-2" style="margin-bottom:24px">
+      <div class="card">
+        <div class="card-header">
+          <span class="card-title">👥 ${GENERAL_HELP.user_roles.title}</span>
+        </div>
+        <div>
+          ${GENERAL_HELP.user_roles.content}
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-header">
+          <span class="card-title">🔄 ${GENERAL_HELP.workflow.title}</span>
+        </div>
+        <div>
+          ${GENERAL_HELP.workflow.content}
+        </div>
+      </div>
+    </div>
+
+    <div style="margin-bottom:16px">
+      <h2 style="font-size:1.2rem;font-weight:600;margin-bottom:16px">📋 标注指南</h2>
+      
+      ${projects.length === 0 ? `
+        <div class="card" style="padding:20px;text-align:center;color:var(--gray-500)">
+          还没有创建项目，无法查看具体的标注指南
+        </div>
+      ` : `
+        ${projects.map(p => {
+          const guide = TASK_GUIDES[p.task_type] || TASK_GUIDES.text_classification;
+          return `
+            <div class="card" style="margin-bottom:16px">
+              <div class="card-header" style="display:flex;align-items:center;justify-content:space-between">
+                <span class="card-title">${escHtml(p.name)}</span>
+                <span class="badge ${TASK_COLORS[p.task_type]}">${TASK_LABELS[p.task_type]}</span>
+              </div>
+              <div style="padding:16px">
+                <div style="margin-bottom:16px">
+                  <strong>任务描述：</strong>${guide.description}
+                </div>
+                
+                <div style="margin-bottom:16px">
+                  <h4 style="font-weight:600;margin-bottom:12px">标注步骤</h4>
+                  <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
+                    ${guide.steps.map((s, i) => `
+                      <div style="padding:12px;background:var(--gray-50);border-radius:6px">
+                        <div style="font-weight:600;color:var(--primary);margin-bottom:4px">${i + 1}. ${s.title}</div>
+                        <div style="font-size:.85rem;color:var(--gray-600)">${s.content}</div>
+                      </div>
+                    `).join('')}
+                  </div>
+                </div>
+                
+                <div>
+                  <h4 style="font-weight:600;margin-bottom:12px">💡 注意事项</h4>
+                  <ul style="margin:0;padding-left:20px">
+                    ${guide.tips.map(t => `<li style="font-size:.85rem;color:var(--gray-600);margin-bottom:4px">${t}</li>`).join('')}
+                  </ul>
+                </div>
+                
+                ${p.labels && p.labels.length > 0 ? `
+                  <div style="margin-top:16px;padding-top:16px;border-top:1px solid var(--gray-200)">
+                    <h4 style="font-weight:600;margin-bottom:12px">🏷 可用标签</h4>
+                    <div style="display:flex;flex-wrap:wrap;gap:8px">
+                      ${p.labels.map(l => `<span class="badge badge-primary">${escHtml(l)}</span>`).join('')}
+                    </div>
+                  </div>
+                ` : ''}
+              </div>
+            </div>
+          `;
+        }).join('')}
+      `}
+    </div>
+  `;
+}
 
 /* =====================================================================
    PAGE: Review Center (#/review)
@@ -2110,8 +2680,7 @@ window.submitDatasetForReview = async function () {
   try {
     await API.post(`/api/datasets/${_annotateState.datasetId}/submit-for-review`);
     _annotateState.dataset.status = 'submitted';
-    toast('数据集已提交审核', 'success');
-    renderAnnotateUI(document.getElementById('main-content'));
+    showSubmitSuccessModal();
   } catch (e) {
     toast(e.message, 'error');
   }
@@ -2125,11 +2694,37 @@ window.resubmitDatasetForReview = async function () {
     await API.post(`/api/datasets/${_annotateState.datasetId}/resubmit`);
     _annotateState.dataset.status = 'submitted';
     _annotateState.dataset.reject_reason = null;
-    toast('数据集已重新提交审核', 'success');
-    renderAnnotateUI(document.getElementById('main-content'));
+    showSubmitSuccessModal();
   } catch (e) {
     toast(e.message, 'error');
   }
+};
+
+function showSubmitSuccessModal() {
+  const { dataset, project } = _annotateState;
+  openModal(`
+    <div style="text-align:center;padding:20px">
+      <div style="font-size:48px;margin-bottom:16px">🎉</div>
+      <div class="modal-title" style="margin-bottom:12px">标注完成！</div>
+      <p style="color:var(--gray-500);margin-bottom:20px">
+        数据集 <strong>"${escHtml(dataset.name)}"</strong> 已成功提交审核。
+      </p>
+      <div style="display:flex;gap:12px;justify-content:center">
+        <button class="btn btn-secondary" onclick="closeModalAndStay()">继续查看</button>
+        <button class="btn btn-primary" onclick="closeModalAndGoHome()">返回标注首页</button>
+      </div>
+    </div>
+  `);
+}
+
+window.closeModalAndStay = function () {
+  closeModal();
+  renderAnnotateUI(document.getElementById('main-content'));
+};
+
+window.closeModalAndGoHome = function () {
+  closeModal();
+  navigate('#/projects');
 };
 
 function renderAnnotateBody(item, project) {
@@ -2162,8 +2757,8 @@ function renderClassificationAnnotation(body, item, labels, isDatasetSubmitted =
   const isAdmin = window.isAdmin();
   const isItemSubmitted = item.status === 'submitted' || item.status === 'reviewed' || item.status === 'rejected';
   const isSubmitted = isDatasetSubmitted || isItemSubmitted;
-  const canAnnotate = (isAnnotator || isAdmin) && !isSubmitted;
-  const canReview = (isReviewer || isAdmin) && isSubmitted;
+  const canAnnotate = isAnnotator && !isSubmitted;
+  const canReview = isReviewer && isSubmitted;
   
   body.innerHTML = `
     <div class="annotation-layout">
@@ -2278,8 +2873,8 @@ function renderQAAnnotation(body, item, isDatasetSubmitted = false) {
   const isAdmin = window.isAdmin();
   const isItemSubmitted = item.status === 'submitted' || item.status === 'reviewed' || item.status === 'rejected';
   const isSubmitted = isDatasetSubmitted || isItemSubmitted;
-  const canAnnotate = (isAnnotator || isAdmin) && !isSubmitted;
-  const canReview = (isReviewer || isAdmin) && isSubmitted;
+  const canAnnotate = isAnnotator && !isSubmitted;
+  const canReview = isReviewer && isSubmitted;
   
   body.innerHTML = `
     <div class="annotation-layout">
@@ -2341,8 +2936,8 @@ function renderInstructionAnnotation(body, item, isDatasetSubmitted = false) {
   const isAdmin = window.isAdmin();
   const isItemSubmitted = item.status === 'submitted' || item.status === 'reviewed' || item.status === 'rejected';
   const isSubmitted = isDatasetSubmitted || isItemSubmitted;
-  const canAnnotate = (isAnnotator || isAdmin) && !isSubmitted;
-  const canReview = (isReviewer || isAdmin) && isSubmitted;
+  const canAnnotate = isAnnotator && !isSubmitted;
+  const canReview = isReviewer && isSubmitted;
   
   body.innerHTML = `
     <div class="annotation-layout">
@@ -2406,8 +3001,8 @@ function renderTextGenerationAnnotation(body, item, isDatasetSubmitted = false) 
   const isAdmin = window.isAdmin();
   const isItemSubmitted = item.status === 'submitted' || item.status === 'reviewed' || item.status === 'rejected';
   const isSubmitted = isDatasetSubmitted || isItemSubmitted;
-  const canAnnotate = (isAnnotator || isAdmin) && !isSubmitted;
-  const canReview = (isReviewer || isAdmin) && isSubmitted;
+  const canAnnotate = isAnnotator && !isSubmitted;
+  const canReview = isReviewer && isSubmitted;
   
   body.innerHTML = `
     <div class="annotation-layout">
@@ -2468,8 +3063,8 @@ function renderNERAnnotation(body, item, labels, isDatasetSubmitted = false) {
   const isAdmin = window.isAdmin();
   const isItemSubmitted = item.status === 'submitted' || item.status === 'reviewed' || item.status === 'rejected';
   const isSubmitted = isDatasetSubmitted || isItemSubmitted;
-  const canAnnotate = (isAnnotator || isAdmin) && !isSubmitted;
-  const canReview = (isReviewer || isAdmin) && isSubmitted;
+  const canAnnotate = isAnnotator && !isSubmitted;
+  const canReview = isReviewer && isSubmitted;
 
   body.innerHTML = `
     <div class="annotation-layout">
@@ -2835,8 +3430,8 @@ async function renderEventAnnotation(body, item, project, isDatasetSubmitted = f
   const isAdmin = window.isAdmin();
   const isItemSubmitted = item.status === 'submitted' || item.status === 'reviewed' || item.status === 'rejected';
   const isSubmitted = isDatasetSubmitted || isItemSubmitted;
-  const canAnnotate = (isAnnotator || isAdmin) && !isSubmitted;
-  const canReview = (isReviewer || isAdmin) && isSubmitted;
+  const canAnnotate = isAnnotator && !isSubmitted;
+  const canReview = isReviewer && isSubmitted;
   
   _eventAnnotationState.canAnnotate = canAnnotate;
   

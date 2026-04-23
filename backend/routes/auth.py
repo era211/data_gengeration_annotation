@@ -299,6 +299,84 @@ async def list_users(db: Session = Depends(get_db), current_user: dict = Depends
     ]
 
 
+class UserUpdate(BaseModel):
+    password: Optional[str] = None
+    confirmPassword: Optional[str] = None
+    role: Optional[UserRole] = None
+
+
+@router.put("/users/{user_id}")
+async def update_user(
+    user_id: int,
+    user_data: UserUpdate,
+    db: Session = Depends(get_db),
+    current_user: dict = Depends(get_current_admin)
+):
+    user = db.query(User).filter(User.id == user_id).first()
+    if not user:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="用户不存在"
+        )
+    
+    if user_data.password is not None:
+        if len(user_data.password) < 4:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="密码至少需要4个字符"
+            )
+        if user_data.confirmPassword != user_data.password:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="两次密码输入不一致"
+            )
+        user.password_hash = get_password_hash(user_data.password)
+    
+    if user_data.role is not None:
+        user.role = user_data.role
+    
+    db.commit()
+    db.refresh(user)
+    
+    logger.info(f"User updated: {user.username}, role: {user.role.value}")
+    
+    return {
+        "id": user.id,
+        "username": user.username,
+        "role": user.role.value,
+        "is_active": user.is_active,
+        "created_at": user.created_at
+    }
+
+
+@router.delete("/users/{user_id}")
+async def delete_user(
+    user_id: int,
+    db: Session = Depends(get_db),
+    current_user: dict = Depends(get_current_admin)
+):
+    user = db.query(User).filter(User.id == user_id).first()
+    if not user:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="用户不存在"
+        )
+    
+    if user.username == "admin":
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="无法删除默认管理员账号"
+        )
+    
+    username = user.username
+    db.delete(user)
+    db.commit()
+    
+    logger.info(f"User deleted: {username}")
+    
+    return {"message": f"用户 {username} 已删除"}
+
+
 def init_default_users(db: Session):
     """Initialize default users if they don't exist."""
     logger.info("Checking default users...")
