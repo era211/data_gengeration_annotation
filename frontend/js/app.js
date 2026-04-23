@@ -907,6 +907,246 @@ async function renderDatasetPage(hash) {
    ===================================================================== */
 register('#/annotate', renderAnnotatePage);
 
+const ANNOTATION_WORKFLOWS = {
+  text_classification: {
+    name: '文本分类标注',
+    steps: [
+      { id: 'content', name: '查看文本', description: '仔细阅读需要分类的文本内容', required: true },
+      { id: 'select_label', name: '选择标签', description: '根据文本内容选择合适的分类标签', required: true },
+      { id: 'review', name: '确认标注', description: '检查标注是否正确，然后保存', required: true },
+    ]
+  },
+  ner: {
+    name: '命名实体识别标注',
+    steps: [
+      { id: 'content', name: '查看文本', description: '仔细阅读需要标注的文本内容', required: true },
+      { id: 'select_entities', name: '标注实体', description: '选中文本中的实体并选择对应的实体类型', required: true },
+      { id: 'review', name: '确认标注', description: '检查所有实体是否正确标注', required: true },
+    ]
+  },
+  qa: {
+    name: '问答标注',
+    steps: [
+      { id: 'context', name: '阅读上下文', description: '仔细阅读提供的上下文信息', required: true },
+      { id: 'question', name: '理解问题', description: '明确需要回答的问题', required: true },
+      { id: 'answer', name: '填写答案', description: '根据上下文内容填写准确的答案', required: true },
+      { id: 'review', name: '确认标注', description: '检查答案是否准确完整', required: true },
+    ]
+  },
+  instruction_tuning: {
+    name: '指令微调标注',
+    steps: [
+      { id: 'instruction', name: '理解指令', description: '仔细阅读需要执行的指令', required: true },
+      { id: 'input', name: '查看输入', description: '查看提供的输入内容（如有）', required: false },
+      { id: 'output', name: '填写输出', description: '根据指令填写期望的模型输出', required: true },
+      { id: 'review', name: '确认标注', description: '检查输出是否符合指令要求', required: true },
+    ]
+  },
+  text_generation: {
+    name: '文本生成标注',
+    steps: [
+      { id: 'prompt', name: '理解提示词', description: '仔细阅读生成提示词', required: true },
+      { id: 'output', name: '填写生成内容', description: '根据提示词填写期望的生成文本', required: true },
+      { id: 'review', name: '确认标注', description: '检查生成内容是否符合要求', required: true },
+    ]
+  },
+  event_annotation: {
+    name: '事件属性标注',
+    steps: [
+      { id: 'basic', name: '基本信息', description: '填写事件的基本信息（标题、摘要等）', required: true },
+      { id: 'time', name: '时间属性', description: '填写事件发生的时间信息', required: false },
+      { id: 'location', name: '地点属性', description: '填写事件发生的地点信息', required: false },
+      { id: 'participant', name: '参与者', description: '填写事件的参与者信息', required: false },
+      { id: 'type', name: '事件类型', description: '选择事件的类型和严重程度', required: true },
+      { id: 'other', name: '其他属性', description: '填写因果关系、情感倾向等其他属性', required: false },
+      { id: 'review', name: '确认标注', description: '检查所有属性是否填写完整', required: true },
+    ]
+  }
+};
+
+function isAnnotationComplete(taskType, item, currentState) {
+  const status = item.status;
+  if (status === 'annotated' || status === 'submitted' || status === 'reviewed') {
+    return true;
+  }
+
+  switch (taskType) {
+    case 'text_classification':
+      return currentState && currentState.selectedLabel !== undefined && currentState.selectedLabel !== null;
+    
+    case 'ner':
+      return currentState && currentState.nerEntities && currentState.nerEntities.length > 0;
+    
+    case 'qa':
+      const qaAnswer = document.getElementById('qa-answer')?.value?.trim();
+      return qaAnswer && qaAnswer.length > 0;
+    
+    case 'instruction_tuning':
+      const instOutput = document.getElementById('inst-output')?.value?.trim();
+      return instOutput && instOutput.length > 0;
+    
+    case 'text_generation':
+      const genOutput = document.getElementById('gen-output')?.value?.trim();
+      return genOutput && genOutput.length > 0;
+    
+    case 'event_annotation':
+      if (!currentState || !currentState.data) return false;
+      const data = currentState.data;
+      const basicInfo = data.basic_info || {};
+      const eventTypeInfo = data.event_type_info || {};
+      const hasBasicRequired = basicInfo.event_title && basicInfo.event_title.trim().length > 0;
+      const hasEventType = eventTypeInfo.main_event_type && eventTypeInfo.main_event_type.trim().length > 0;
+      return hasBasicRequired || hasEventType;
+    
+    default:
+      return false;
+  }
+}
+
+function getCurrentAnnotationState(taskType) {
+  switch (taskType) {
+    case 'text_classification':
+      return { selectedLabel: window._selectedLabel };
+    
+    case 'ner':
+      return { nerEntities: window._nerEntities };
+    
+    case 'event_annotation':
+      return { data: _eventAnnotationState?.data };
+    
+    default:
+      return {};
+  }
+}
+
+function renderWorkflowIndicator(taskType, item) {
+  const workflow = ANNOTATION_WORKFLOWS[taskType];
+  if (!workflow) return '';
+
+  const currentState = getCurrentAnnotationState(taskType);
+  const isComplete = isAnnotationComplete(taskType, item, currentState);
+
+  let completedSteps = new Set();
+  
+  if (isComplete) {
+    workflow.steps.forEach((step, idx) => completedSteps.add(idx));
+  } else {
+    switch (taskType) {
+      case 'text_classification':
+        completedSteps.add(0);
+        if (currentState.selectedLabel) {
+          completedSteps.add(1);
+        }
+        break;
+      
+      case 'ner':
+        completedSteps.add(0);
+        if (currentState.nerEntities && currentState.nerEntities.length > 0) {
+          completedSteps.add(1);
+        }
+        break;
+      
+      case 'qa':
+        completedSteps.add(0);
+        completedSteps.add(1);
+        const qaAnswer = document.getElementById('qa-answer')?.value?.trim();
+        if (qaAnswer && qaAnswer.length > 0) {
+          completedSteps.add(2);
+        }
+        break;
+      
+      case 'instruction_tuning':
+        completedSteps.add(0);
+        const instInput = _annotateState?.items?.[_annotateState.currentIndex]?.content?.input;
+        if (instInput) completedSteps.add(1);
+        else completedSteps.add(1);
+        const instOutput = document.getElementById('inst-output')?.value?.trim();
+        if (instOutput && instOutput.length > 0) {
+          completedSteps.add(2);
+        }
+        break;
+      
+      case 'text_generation':
+        completedSteps.add(0);
+        const genOutput = document.getElementById('gen-output')?.value?.trim();
+        if (genOutput && genOutput.length > 0) {
+          completedSteps.add(1);
+        }
+        break;
+      
+      case 'event_annotation':
+        const data = _eventAnnotationState?.data || {};
+        const basicInfo = data.basic_info || {};
+        if (basicInfo.event_title) completedSteps.add(0);
+        else completedSteps.add(0);
+        
+        const timeInfo = data.time_info || {};
+        if (Object.keys(timeInfo).length > 0) completedSteps.add(1);
+        
+        const locationInfo = data.location_info || {};
+        if (Object.keys(locationInfo).length > 0) completedSteps.add(2);
+        
+        const participantInfo = data.participant_info || {};
+        if (Object.keys(participantInfo).length > 0) completedSteps.add(3);
+        
+        const eventTypeInfo = data.event_type_info || {};
+        if (eventTypeInfo.main_event_type) completedSteps.add(4);
+        
+        const otherInfo = {
+          ...data.causality_info,
+          ...data.sentiment_info,
+          ...data.source_info,
+          ...data.timeline_info,
+          ...data.context_info
+        };
+        if (Object.keys(otherInfo).length > 0) completedSteps.add(5);
+        break;
+    }
+  }
+
+  let currentStep = workflow.steps.length - 1;
+  for (let i = 0; i < workflow.steps.length; i++) {
+    if (!completedSteps.has(i)) {
+      currentStep = i;
+      break;
+    }
+  }
+
+  let stepsHtml = workflow.steps.map((step, idx) => {
+    const isCompleted = completedSteps.has(idx);
+    const isCurrent = idx === currentStep;
+    const stepClass = isCompleted ? 'step-completed' : isCurrent ? 'step-current' : 'step-pending';
+    const requiredMark = step.required ? '<span style="color:var(--danger);margin-left:2px">*</span>' : '';
+
+    return `
+      <div class="workflow-step ${stepClass}" data-step="${idx}">
+        <div class="step-icon">
+          ${isCompleted ? '✓' : idx + 1}
+        </div>
+        <div class="step-content">
+          <div class="step-name">${step.name}${requiredMark}</div>
+          <div class="step-desc">${step.description}</div>
+        </div>
+      </div>
+    `;
+  }).join('');
+
+  const statusClass = isComplete ? 'status-complete' : 'status-incomplete';
+  const statusText = isComplete ? '✓ 标注完成' : '○ 标注进行中';
+
+  return `
+    <div class="workflow-indicator card" style="margin-bottom:16px">
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px">
+        <div style="font-weight:600;color:var(--gray-700)">📋 ${workflow.name}</div>
+        <div class="workflow-status ${statusClass}">${statusText}</div>
+      </div>
+      <div class="workflow-steps">
+        ${stepsHtml}
+      </div>
+    </div>
+  `;
+}
+
 let _annotateState = {
   datasetId: null,
   items: [],
@@ -961,6 +1201,10 @@ function renderAnnotateUI(main) {
 
   const item = items[currentIndex];
   const pending = items.filter(i => i.status === 'pending').length;
+  const currentState = getCurrentAnnotationState(project.task_type);
+  const isComplete = isAnnotationComplete(project.task_type, item, currentState);
+
+  const canGoNext = isComplete || currentIndex === items.length - 1;
 
   main.innerHTML = `
     <div class="breadcrumb">
@@ -979,7 +1223,11 @@ function renderAnnotateUI(main) {
       </div>
       <div style="display:flex;gap:8px">
         <button class="btn btn-secondary btn-sm" onclick="annotateNav(-1)" ${currentIndex===0?'disabled':''}>◀ 上一条</button>
-        <button class="btn btn-secondary btn-sm" onclick="annotateNav(1)" ${currentIndex===items.length-1?'disabled':''}>下一条 ▶</button>
+        <button class="btn btn-secondary btn-sm ${!canGoNext ? 'btn-disabled' : ''}" 
+                onclick="annotateNav(1)" 
+                ${!canGoNext ? 'disabled' : ''}>
+          下一条 ▶
+        </button>
       </div>
     </div>
 
@@ -989,8 +1237,15 @@ function renderAnnotateUI(main) {
       </div>
     </div>
 
+    <div id="workflow-container"></div>
+
     <div id="annotate-body"></div>
   `;
+
+  const workflowContainer = document.getElementById('workflow-container');
+  if (workflowContainer) {
+    workflowContainer.innerHTML = renderWorkflowIndicator(project.task_type, item);
+  }
 
   renderAnnotateBody(item, project);
 }
@@ -1339,7 +1594,22 @@ window.submitAnnotation = async function (type) {
 };
 
 window.annotateNav = function (dir) {
-  _annotateState.currentIndex = Math.max(0, Math.min(_annotateState.items.length - 1, _annotateState.currentIndex + dir));
+  const { items, currentIndex, project } = _annotateState;
+  const item = items[currentIndex];
+  
+  if (dir > 0) {
+    const currentState = getCurrentAnnotationState(project.task_type);
+    const isComplete = isAnnotationComplete(project.task_type, item, currentState);
+    
+    if (!isComplete && currentIndex < items.length - 1) {
+      const workflow = ANNOTATION_WORKFLOWS[project.task_type];
+      const taskName = workflow ? workflow.name : '当前';
+      toast(`请先完成${taskName}后再继续下一条数据`, 'warning');
+      return;
+    }
+  }
+  
+  _annotateState.currentIndex = Math.max(0, Math.min(items.length - 1, currentIndex + dir));
   renderAnnotateUI(document.getElementById('main-content'));
 };
 

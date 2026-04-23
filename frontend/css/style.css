@@ -839,3 +839,140 @@ input[type="range"]::-moz-range-thumb {
   .category-tabs { flex-direction: column; }
   .category-tab { min-width: 100%; }
 }
+
+/* ===== Workflow Indicator ===== */
+.workflow-indicator {
+  padding: 16px 20px;
+  margin-bottom: 16px;
+}
+
+.workflow-status {
+  font-size: .85rem;
+  font-weight: 600;
+  padding: 4px 12px;
+  border-radius: 99px;
+}
+
+.workflow-status.status-complete {
+  background: var(--success-light);
+  color: var(--success);
+}
+
+.workflow-status.status-incomplete {
+  background: var(--warning-light);
+  color: var(--warning);
+}
+
+.workflow-steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 12px;
+}
+
+.workflow-step {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 14px;
+  border-radius: var(--radius);
+  min-width: 160px;
+  transition: all .15s;
+  position: relative;
+}
+
+.workflow-step.step-completed {
+  background: var(--success-light);
+  border: 1px solid var(--success);
+}
+
+.workflow-step.step-current {
+  background: var(--primary-light);
+  border: 2px solid var(--primary);
+  box-shadow: 0 0 0 3px rgba(79, 70, 229, .1);
+}
+
+.workflow-step.step-pending {
+  background: var(--gray-50);
+  border: 1px solid var(--gray-200);
+  opacity: .7;
+}
+
+.workflow-step .step-icon {
+  width: 28px;
+  height: 28px;
+  min-width: 28px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: .85rem;
+  font-weight: 700;
+}
+
+.workflow-step.step-completed .step-icon {
+  background: var(--success);
+  color: white;
+}
+
+.workflow-step.step-current .step-icon {
+  background: var(--primary);
+  color: white;
+}
+
+.workflow-step.step-pending .step-icon {
+  background: var(--gray-200);
+  color: var(--gray-500);
+}
+
+.workflow-step .step-content {
+  flex: 1;
+  min-width: 0;
+}
+
+.workflow-step .step-name {
+  font-size: .85rem;
+  font-weight: 600;
+  color: var(--gray-800);
+  margin-bottom: 2px;
+}
+
+.workflow-step.step-completed .step-name {
+  color: var(--success);
+}
+
+.workflow-step.step-current .step-name {
+  color: var(--primary);
+}
+
+.workflow-step.step-pending .step-name {
+  color: var(--gray-500);
+}
+
+.workflow-step .step-desc {
+  font-size: .75rem;
+  color: var(--gray-500);
+  line-height: 1.4;
+}
+
+.workflow-step.step-completed .step-desc,
+.workflow-step.step-current .step-desc {
+  color: var(--gray-600);
+}
+
+.btn-disabled,
+.btn:disabled {
+  opacity: .5;
+  cursor: not-allowed;
+  pointer-events: none;
+}
+
+@media (max-width: 768px) {
+  .workflow-steps {
+    flex-direction: column;
+  }
+  
+  .workflow-step {
+    min-width: 100%;
+  }
+}
