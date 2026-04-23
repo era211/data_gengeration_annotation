@@ -109,7 +109,7 @@ def get_current_user(request: Request, db: Session = Depends(get_db)) -> dict:
 
 
 def get_current_annotator(user: dict = Depends(get_current_user)) -> dict:
-    if user["role"] not in [UserRole.annotator.value, UserRole.admin.value]:
+    if user["role"] != UserRole.annotator.value:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Annotator role required"
@@ -118,7 +118,7 @@ def get_current_annotator(user: dict = Depends(get_current_user)) -> dict:
 
 
 def get_current_reviewer(user: dict = Depends(get_current_user)) -> dict:
-    if user["role"] not in [UserRole.reviewer.value, UserRole.admin.value]:
+    if user["role"] != UserRole.reviewer.value:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Reviewer role required"

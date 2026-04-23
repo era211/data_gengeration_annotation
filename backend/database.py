@@ -130,6 +130,11 @@ class DatasetStatus(str, enum.Enum):
     rejected = "rejected"
 
 
+class ReviewMode(str, enum.Enum):
+    quick = "quick"
+    item_by_item = "item_by_item"
+
+
 class UserRole(str, enum.Enum):
     annotator = "annotator"
     reviewer = "reviewer"
@@ -174,6 +179,11 @@ class Dataset(Base):
     reviewer = Column(String(100), nullable=True)
     reviewed_at = Column(DateTime, nullable=True)
     reject_reason = Column(Text, nullable=True)
+    review_mode = Column(SAEnum(ReviewMode), default=ReviewMode.quick)
+    review_completed = Column(Boolean, default=False)
+    reviewed_count = Column(Integer, default=0)
+    approved_count = Column(Integer, default=0)
+    rejected_count = Column(Integer, default=0)
     created_at = Column(DateTime, default=lambda: datetime.utcnow())
     updated_at = Column(DateTime, default=lambda: datetime.utcnow(), onupdate=lambda: datetime.utcnow())
 
@@ -190,6 +200,9 @@ class DataItem(Base):
     status = Column(SAEnum(AnnotationStatus), default=AnnotationStatus.pending)
     annotation = Column(JSON, nullable=True)
     annotator = Column(String(100), nullable=True)
+    reviewer = Column(String(100), nullable=True)
+    reviewed_at = Column(DateTime, nullable=True)
+    review_comment = Column(Text, nullable=True)
     created_at = Column(DateTime, default=lambda: datetime.utcnow())
     updated_at = Column(DateTime, default=lambda: datetime.utcnow(), onupdate=lambda: datetime.utcnow())
 

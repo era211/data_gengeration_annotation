@@ -31,13 +31,13 @@ window.getAuthState = function() {
 window.isAnnotator = function() {
   if (!_authState.isAuthenticated) return false;
   const role = _authState.currentUser?.role;
-  return role === 'annotator' || role === 'admin';
+  return role === 'annotator';
 };
 
 window.isReviewer = function() {
   if (!_authState.isAuthenticated) return false;
   const role = _authState.currentUser?.role;
-  return role === 'reviewer' || role === 'admin';
+  return role === 'reviewer';
 };
 
 window.isAdmin = function() {
@@ -636,6 +636,16 @@ function renderReviewedDatasets(datasets, projectsMap) {
   `;
 }
 
+const REVIEW_MODE_LABELS = {
+  quick: '快速审核',
+  item_by_item: '逐条审核'
+};
+
+const REVIEW_MODE_DESCRIPTIONS = {
+  quick: '对整个数据集快速通过/退回',
+  item_by_item: '需要逐条审核每条数据，最后统计结果'
+};
+
 /* =====================================================================
    PAGE: Review Dataset Detail (#/review-dataset/:datasetId)
    ===================================================================== */
@@ -647,6 +657,7 @@ let _reviewState = {
   project: null,
   items: [],
   currentIndex: 0,
+  reviewStats: null,
 };
 
 async function renderReviewDatasetPage(hash) {
@@ -654,7 +665,11 @@ async function renderReviewDatasetPage(hash) {
   const main = document.getElementById('main-content');
   main.innerHTML = `<div class="spinner" style="margin:60px auto;display:block"></div>`;
 
-  const dataset = await API.get(`/api/datasets/${datasetId}`).catch(() => null);
+  const [dataset, reviewStats] = await Promise.all([
+    API.get(`/api/datasets/${datasetId}`).catch(() => null),
+    API.get(`/api/datasets/${datasetId}/review-stats`).catch(() => null),
+  ]);
+  
   if (!dataset) {
     main.innerHTML = '<div class="empty-state"><p>数据集不存在</p></div>';
     return;
@@ -669,11 +684,16 @@ async function renderReviewDatasetPage(hash) {
     project,
     items,
     currentIndex: 0,
+    reviewStats,
   };
 
   const isSubmitted = dataset.status === 'submitted';
   const isReviewed = dataset.status === 'reviewed';
   const isRejected = dataset.status === 'rejected';
+  const reviewMode = dataset.review_mode || 'quick';
+  const canChangeMode = isSubmitted && !dataset.review_completed;
+  const isQuickMode = reviewMode === 'quick';
+  const isItemByItemMode = reviewMode === 'item_by_item';
 
   main.innerHTML = `
     <div class="breadcrumb">
@@ -691,8 +711,9 @@ async function renderReviewDatasetPage(hash) {
           ${items.length} 条数据
         </p>
       </div>
-      <div style="display:flex;gap:8px">
+      <div style="display:flex;gap:8px;align-items:center">
         <span class="badge ${DATASET_STATUS_BADGE[dataset.status]}">${DATASET_STATUS_LABELS[dataset.status]}</span>
+        <span class="badge ${isQuickMode ? 'badge-info' : 'badge-warning'}">${REVIEW_MODE_LABELS[reviewMode]}</span>
       </div>
     </div>
 
@@ -703,23 +724,61 @@ async function renderReviewDatasetPage(hash) {
     ` : ''}
 
     ${isSubmitted ? `
-    <div style="margin-bottom:16px;padding:14px;background:var(--warning-light);border-radius:6px;display:flex;align-items:center;justify-content:space-between">
-      <div style="font-size:.9rem;color:var(--warning)">
-        <strong>📤 此数据集已提交审核</strong> — 请检查每条数据的标注质量
+    <div style="margin-bottom:16px;padding:14px;background:var(--warning-light);border-radius:6px">
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px">
+        <div style="font-size:.9rem;color:var(--warning)">
+          <strong>📤 此数据集已提交审核</strong>
+        </div>
       </div>
+      
+      ${canChangeMode ? `
+      <div style="margin-bottom:12px;padding:12px;background:var(--gray-50);border-radius:6px">
+        <div style="font-size:.85rem;font-weight:600;margin-bottom:8px">选择审核模式：</div>
+        <div style="display:flex;gap:12px">
+          <label style="display:flex;align-items:center;gap:6px;cursor:pointer;padding:8px 12px;border-radius:6px;background:${isQuickMode ? 'var(--primary-light)' : 'white'};border:1px solid ${isQuickMode ? 'var(--primary)' : 'var(--gray-200)'}">
+            <input type="radio" name="review-mode" value="quick" ${isQuickMode ? 'checked' : ''} onchange="setReviewMode('quick')">
+            <div>
+              <div style="font-weight:600">快速审核</div>
+              <div style="font-size:.75rem;color:var(--gray-500)">对整个数据集快速通过/退回</div>
+            </div>
+          </label>
+          <label style="display:flex;align-items:center;gap:6px;cursor:pointer;padding:8px 12px;border-radius:6px;background:${isItemByItemMode ? 'var(--primary-light)' : 'white'};border:1px solid ${isItemByItemMode ? 'var(--primary)' : 'var(--gray-200)'}">
+            <input type="radio" name="review-mode" value="item_by_item" ${isItemByItemMode ? 'checked' : ''} onchange="setReviewMode('item_by_item')">
+            <div>
+              <div style="font-weight:600">逐条审核</div>
+              <div style="font-size:.75rem;color:var(--gray-500)">需要逐条审核每条数据，最后统计结果</div>
+            </div>
+          </label>
+        </div>
+      </div>
+      ` : ''}
+
+      ${isQuickMode ? `
       <div style="display:flex;gap:8px">
         <button class="btn btn-success btn-sm" onclick="showApproveDatasetModal()">✓ 审核通过</button>
         <button class="btn btn-danger btn-sm" onclick="showRejectDatasetModal()">✗ 退回修改</button>
       </div>
+      ` : ''}
+
+      ${isItemByItemMode && !dataset.review_completed ? `
+      <div style="display:flex;gap:8px">
+        ${reviewStats && reviewStats.pending_review === 0 ? `
+        <button class="btn btn-primary btn-sm" onclick="completeItemReview()">✓ 完成审核</button>
+        ` : `
+        <span style="font-size:.85rem;color:var(--gray-500)">请逐条审核所有数据后完成审核</span>
+        `}
+      </div>
+      ` : ''}
     </div>
     ` : ''}
 
-    ${renderReviewProgress(items)}
+    ${renderReviewProgress(items, reviewStats)}
 
+    ${isItemByItemMode ? `
     <div style="margin-bottom:16px;display:flex;align-items:center;justify-content:space-between">
       <div>
         <span style="font-size:.9rem;font-weight:600">数据列表</span>
-        <span style="font-size:.85rem;color:var(--gray-500);margin-left:8px">点击查看详情</span>
+        <span style="font-size:.85rem;color:var(--gray-500);margin-left:8px">点击查看详情并审核</span>
       </div>
       <div style="display:flex;gap:8px">
         <button class="btn btn-sm btn-secondary" onclick="reviewNav(-1)" ${_reviewState.currentIndex === 0 ? 'disabled' : ''}>◀ 上一条</button>
@@ -729,6 +788,7 @@ async function renderReviewDatasetPage(hash) {
         <button class="btn btn-sm btn-secondary" onclick="reviewNav(1)" ${_reviewState.currentIndex >= items.length - 1 ? 'disabled' : ''}>下一条 ▶</button>
       </div>
     </div>
+    ` : ''}
 
     <div id="review-detail"></div>
   `;
@@ -736,21 +796,32 @@ async function renderReviewDatasetPage(hash) {
   renderReviewDetail();
 }
 
-function renderReviewProgress(items) {
-  const annotated = items.filter(i => i.status === 'annotated' || i.status === 'submitted' || i.status === 'reviewed').length;
-  const reviewed = items.filter(i => i.status === 'reviewed').length;
-  const rejected = items.filter(i => i.status === 'rejected').length;
+function renderReviewProgress(items, reviewStats) {
   const total = items.length;
+  let reviewed = 0;
+  let rejected = 0;
+  let annotated = 0;
+  let pendingReview = 0;
+  
+  if (reviewStats) {
+    reviewed = reviewStats.approved_count || 0;
+    rejected = reviewStats.rejected_count || 0;
+    pendingReview = reviewStats.pending_review || 0;
+    annotated = total - pendingReview;
+  } else {
+    annotated = items.filter(i => i.status === 'annotated' || i.status === 'submitted' || i.status === 'reviewed').length;
+    reviewed = items.filter(i => i.status === 'reviewed').length;
+    rejected = items.filter(i => i.status === 'rejected').length;
+    pendingReview = total - (reviewed + rejected);
+  }
+
+  const progressPct = total > 0 ? Math.round(((reviewed + rejected) / total) * 100) : 0;
 
   return `
     <div class="grid grid-4" style="margin-bottom:16px">
       <div class="stat-box" style="padding:12px">
         <div class="stat-num" style="font-size:1.2rem">${total}</div>
         <div class="stat-label">总数据</div>
-      </div>
-      <div class="stat-box" style="padding:12px">
-        <div class="stat-num" style="font-size:1.2rem;color:var(--primary)">${annotated}</div>
-        <div class="stat-label">已标注</div>
       </div>
       <div class="stat-box" style="padding:12px">
         <div class="stat-num" style="font-size:1.2rem;color:var(--success)">${reviewed}</div>
@@ -760,7 +831,19 @@ function renderReviewProgress(items) {
         <div class="stat-num" style="font-size:1.2rem;color:var(--danger)">${rejected}</div>
         <div class="stat-label">已拒绝</div>
       </div>
+      <div class="stat-box" style="padding:12px">
+        <div class="stat-num" style="font-size:1.2rem;color:var(--gray-400)">${pendingReview}</div>
+        <div class="stat-label">待审核</div>
+      </div>
     </div>
+    ${reviewStats ? `
+    <div class="card" style="margin-bottom:16px;padding:16px">
+      <div style="display:flex;justify-content:space-between;font-size:.85rem;margin-bottom:6px">
+        <span>审核进度</span><span>${progressPct}% (${reviewed + rejected}/${total})</span>
+      </div>
+      <div class="progress-bar"><div class="progress-fill" style="width:${progressPct}%"></div></div>
+    </div>
+    ` : ''}
   `;
 }
 
@@ -1009,6 +1092,17 @@ window.reviewNav = function (dir) {
   renderReviewDatasetPage(`#/review-dataset/${_reviewState.datasetId}`);
 };
 
+window.setReviewMode = async function (mode) {
+  const { datasetId } = _reviewState;
+  try {
+    await API.post(`/api/datasets/${datasetId}/set-review-mode`, { review_mode: mode });
+    toast(`已切换到${REVIEW_MODE_LABELS[mode]}模式`, 'success');
+    renderReviewDatasetPage(`#/review-dataset/${datasetId}`);
+  } catch (e) {
+    toast(e.message, 'error');
+  }
+};
+
 window.reviewCurrentItem = async function (approved) {
   const { items, currentIndex, datasetId } = _reviewState;
   const item = items[currentIndex];
@@ -1020,14 +1114,25 @@ window.reviewCurrentItem = async function (approved) {
   }
 
   try {
-    await API.post(`/api/datasets/${datasetId}/items/${item.id}/review?approved=${approved}`);
+    const url = rejectReason 
+      ? `/api/datasets/${datasetId}/items/${item.id}/review-item?approved=${approved}&reject_reason=${encodeURIComponent(rejectReason)}`
+      : `/api/datasets/${datasetId}/items/${item.id}/review-item?approved=${approved}`;
+    
+    const result = await API.post(url);
     item.status = approved ? 'reviewed' : 'rejected';
     if (!approved && rejectReason) {
       item.annotation = item.annotation || {};
       item.annotation.reject_reason = rejectReason;
     }
+    
+    if (_reviewState.reviewStats) {
+      _reviewState.reviewStats.reviewed_count = result.reviewed_count;
+      _reviewState.reviewStats.approved_count = result.approved_count;
+      _reviewState.reviewStats.rejected_count = result.rejected_count;
+    }
+    
     toast(approved ? '已通过审核' : '已拒绝', approved ? 'success' : 'error');
-    renderReviewDetail();
+    renderReviewDatasetPage(`#/review-dataset/${datasetId}`);
   } catch (e) {
     toast(e.message, 'error');
   }
@@ -1070,10 +1175,9 @@ window.showRejectDatasetModal = function () {
 
 window.approveDataset = async function () {
   const { datasetId } = _reviewState;
-  const currentUser = _authState.currentUser;
   
   try {
-    await API.post(`/api/datasets/${datasetId}/review?approved=true&reviewer=${encodeURIComponent(currentUser?.username || 'reviewer')}`);
+    await API.post(`/api/datasets/${datasetId}/review-quick?approved=true`);
     closeModal();
     toast('数据集已审核通过', 'success');
     navigate('#/review');
@@ -1084,13 +1188,28 @@ window.approveDataset = async function () {
 
 window.rejectDataset = async function () {
   const { datasetId } = _reviewState;
-  const currentUser = _authState.currentUser;
   const rejectReason = document.getElementById('reject-reason-input')?.value?.trim() || '审核未通过';
   
   try {
-    await API.post(`/api/datasets/${datasetId}/review?approved=false&reviewer=${encodeURIComponent(currentUser?.username || 'reviewer')}&reject_reason=${encodeURIComponent(rejectReason)}`);
+    await API.post(`/api/datasets/${datasetId}/review-quick?approved=false&reject_reason=${encodeURIComponent(rejectReason)}`);
     closeModal();
     toast('数据集已退回修改', 'error');
+    navigate('#/review');
+  } catch (e) {
+    toast(e.message, 'error');
+  }
+};
+
+window.completeItemReview = async function () {
+  const { datasetId, reviewStats } = _reviewState;
+  
+  if (!confirm(`确认完成审核？\n\n已通过: ${reviewStats?.approved_count || 0} 条\n已拒绝: ${reviewStats?.rejected_count || 0} 条\n\n如果有拒绝的数据，整个数据集将被退回修改。`)) {
+    return;
+  }
+  
+  try {
+    const result = await API.post(`/api/datasets/${datasetId}/complete-item-review`);
+    toast(`审核完成！状态: ${result.status === 'reviewed' ? '已通过' : '已退回'}`, 'success');
     navigate('#/review');
   } catch (e) {
     toast(e.message, 'error');
