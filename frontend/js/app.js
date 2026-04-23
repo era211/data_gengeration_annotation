@@ -1424,7 +1424,11 @@ function renderReviewDetail() {
   if (!detailContainer) return;
 
   const isSubmitted = dataset.status === 'submitted';
-  const canReview = isSubmitted;
+  const reviewMode = dataset.review_mode || 'quick';
+  const isItemByItemMode = reviewMode === 'item_by_item';
+  const reviewCompleted = dataset.review_completed;
+  const canReview = isSubmitted && !reviewCompleted;
+  const canReviewItem = isItemByItemMode && canReview;
 
   let annotationHtml = '';
   const taskType = project.task_type;
@@ -1524,12 +1528,21 @@ function renderReviewDetail() {
         </div>
         ${annotationHtml}
         
-        ${canReview ? `
+        ${canReviewItem ? `
         <div class="card">
           <div style="font-size:.85rem;font-weight:600;margin-bottom:12px">审核操作</div>
           <div style="display:flex;gap:8px">
             <button class="btn btn-success" style="flex:1" onclick="reviewCurrentItem(true)">✓ 通过</button>
             <button class="btn btn-danger" style="flex:1" onclick="reviewCurrentItem(false)">✗ 拒绝</button>
+          </div>
+        </div>
+        ` : ''}
+        
+        ${canReview && !canReviewItem ? `
+        <div class="card" style="background:var(--gray-50);border:none">
+          <div style="font-size:.85rem;color:var(--gray-500);text-align:center;padding:12px">
+            当前为快速审核模式，请在页面顶部点击"审核通过"或"退回修改"按钮。
+            <a href="#" onclick="event.preventDefault(); setReviewMode('item_by_item'); return false;" style="color:var(--primary);margin-left:8px">切换到逐条审核模式</a>
           </div>
         </div>
         ` : ''}
@@ -2221,7 +2234,22 @@ async function renderDatasetPage(hash) {
               </tr>
             </thead>
             <tbody>
-              ${items.map((item, i) => `
+              ${items.map((item, i) => {
+                const isPending = item.status === 'pending';
+                const isAnnotated = item.status === 'annotated';
+                const isSubmitted = item.status === 'submitted' || item.status === 'reviewed';
+                const isRejected = item.status === 'rejected';
+                
+                let buttonHtml = '';
+                if (isPending) {
+                  buttonHtml = `<button class="btn btn-sm btn-primary" onclick="navigate('#/annotate/${datasetId}/${item.id}')">标注</button>`;
+                } else if (isAnnotated || isRejected) {
+                  buttonHtml = `<button class="btn btn-sm btn-warning" onclick="navigate('#/annotate/${datasetId}/${item.id}')">修改</button>`;
+                } else if (isSubmitted) {
+                  buttonHtml = `<button class="btn btn-sm btn-secondary" disabled style="opacity:.6;cursor:not-allowed">已提交审核</button>`;
+                }
+                
+                return `
                 <tr>
                   <td style="color:var(--gray-400)">${item.id}</td>
                   <td style="max-width:360px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">
@@ -2230,10 +2258,10 @@ async function renderDatasetPage(hash) {
                   <td><span class="badge ${STATUS_BADGE[item.status]}">${STATUS_LABELS[item.status]}</span></td>
                   <td style="color:var(--gray-500)">${item.annotator || '-'}</td>
                   <td>
-                    <button class="btn btn-sm btn-primary" onclick="navigate('#/annotate/${datasetId}/${item.id}')">标注</button>
+                    ${buttonHtml}
                   </td>
                 </tr>
-              `).join('')}
+              `}).join('')}
             </tbody>
           </table>
         </div>
@@ -2518,6 +2546,7 @@ let _annotateState = {
   items: [],
   currentIndex: 0,
   project: null,
+  isEditing: false,
 };
 
 async function renderAnnotatePage(hash) {
@@ -2537,12 +2566,17 @@ async function renderAnnotatePage(hash) {
   const project = await API.get(`/api/projects/${ds.project_id}`).catch(() => null);
   if (!project) { main.innerHTML = '<div class="empty-state"><p>项目不存在</p></div>'; return; }
 
+  const currentItem = itemId ? items.find(i => i.id === itemId) : items[0];
+  const itemStatus = currentItem?.status || 'pending';
+  const isAnnotatedOrRejected = itemStatus === 'annotated' || itemStatus === 'rejected';
+  
   _annotateState = {
     datasetId,
     items,
     currentIndex: itemId ? items.findIndex(i => i.id === itemId) : 0,
     project,
     dataset: ds,
+    isEditing: false,
   };
   if (_annotateState.currentIndex < 0) _annotateState.currentIndex = 0;
 
@@ -2550,7 +2584,7 @@ async function renderAnnotatePage(hash) {
 }
 
 function renderAnnotateUI(main) {
-  const { items, currentIndex, project, dataset, datasetId } = _annotateState;
+  const { items, currentIndex, project, dataset, datasetId, isEditing } = _annotateState;
 
   if (items.length === 0) {
     main.innerHTML = `
@@ -2566,6 +2600,16 @@ function renderAnnotateUI(main) {
   }
 
   const item = items[currentIndex];
+  const itemStatus = item.status || 'pending';
+  const isItemPending = itemStatus === 'pending';
+  const isItemAnnotated = itemStatus === 'annotated';
+  const isItemRejected = itemStatus === 'rejected';
+  const isItemSubmitted = itemStatus === 'submitted' || itemStatus === 'reviewed';
+  
+  const canEditItem = isItemPending || isEditing;
+  const showReAnnotateButton = (isItemAnnotated || isItemRejected) && !isEditing;
+  const isLocked = !canEditItem && !isItemSubmitted;
+
   const pending = items.filter(i => i.status === 'pending').length;
   const annotated = items.filter(i => i.status === 'annotated').length;
   const submitted = items.filter(i => i.status === 'submitted').length;
@@ -2660,6 +2704,24 @@ function renderAnnotateUI(main) {
     </div>
     ` : ''}
 
+    ${showReAnnotateButton ? `
+    <div style="margin-bottom:12px;padding:14px;background:var(--warning-light);border-radius:6px;display:flex;align-items:center;justify-content:space-between">
+      <div style="font-size:.9rem;color:var(--warning)">
+        <strong>📋 此数据已${isItemAnnotated ? '标注完成' : '被拒绝'}</strong> — 如需修改请点击"重新标注"
+      </div>
+      <button class="btn btn-warning btn-sm" onclick="startReAnnotate()">✏️ 重新标注</button>
+    </div>
+    ` : ''}
+
+    ${isEditing ? `
+    <div style="margin-bottom:12px;padding:14px;background:var(--primary-light);border-radius:6px;display:flex;align-items:center;justify-content:space-between">
+      <div style="font-size:.9rem;color:var(--primary)">
+        <strong>✏️ 正在编辑模式</strong> — 您可以修改标注内容，修改完成后点击"保存标注"
+      </div>
+      <button class="btn btn-secondary btn-sm" onclick="cancelReAnnotate()">取消编辑</button>
+    </div>
+    ` : ''}
+
     <div id="workflow-container"></div>
 
     <div id="annotate-body"></div>
@@ -2670,8 +2732,19 @@ function renderAnnotateUI(main) {
     workflowContainer.innerHTML = renderWorkflowIndicator(project.task_type, item);
   }
 
-  renderAnnotateBody(item, project);
+  const isAnnotationLocked = !isEditing && (isItemAnnotated || isItemSubmitted);
+  renderAnnotateBody(item, project, isAnnotationLocked);
 }
+
+window.startReAnnotate = function () {
+  _annotateState.isEditing = true;
+  renderAnnotateUI(document.getElementById('main-content'));
+};
+
+window.cancelReAnnotate = function () {
+  _annotateState.isEditing = false;
+  renderAnnotateUI(document.getElementById('main-content'));
+};
 
 window.submitDatasetForReview = async function () {
   const confirmed = confirm('确定要将此数据集提交给审核员审核吗？\n提交后您将无法再修改标注内容。');
@@ -2727,7 +2800,7 @@ window.closeModalAndGoHome = function () {
   navigate('#/projects');
 };
 
-function renderAnnotateBody(item, project) {
+function renderAnnotateBody(item, project, isLocked = false) {
   const body = document.getElementById('annotate-body');
   const taskType = project.task_type;
   const dataset = _annotateState.dataset;
@@ -2735,29 +2808,29 @@ function renderAnnotateBody(item, project) {
   const isDatasetSubmitted = datasetStatus === 'submitted' || datasetStatus === 'reviewed';
 
   if (taskType === 'text_classification') {
-    renderClassificationAnnotation(body, item, project.labels, isDatasetSubmitted);
+    renderClassificationAnnotation(body, item, project.labels, isDatasetSubmitted, isLocked);
   } else if (taskType === 'ner') {
-    renderNERAnnotation(body, item, project.labels, isDatasetSubmitted);
+    renderNERAnnotation(body, item, project.labels, isDatasetSubmitted, isLocked);
   } else if (taskType === 'qa') {
-    renderQAAnnotation(body, item, isDatasetSubmitted);
+    renderQAAnnotation(body, item, isDatasetSubmitted, isLocked);
   } else if (taskType === 'instruction_tuning') {
-    renderInstructionAnnotation(body, item, isDatasetSubmitted);
+    renderInstructionAnnotation(body, item, isDatasetSubmitted, isLocked);
   } else if (taskType === 'event_annotation') {
-    renderEventAnnotation(body, item, project, isDatasetSubmitted);
+    renderEventAnnotation(body, item, project, isDatasetSubmitted, isLocked);
   } else {
-    renderTextGenerationAnnotation(body, item, isDatasetSubmitted);
+    renderTextGenerationAnnotation(body, item, isDatasetSubmitted, isLocked);
   }
 }
 
 /* ----- Text Classification ----- */
-function renderClassificationAnnotation(body, item, labels, isDatasetSubmitted = false) {
+function renderClassificationAnnotation(body, item, labels, isDatasetSubmitted = false, isLocked = false) {
   const current = item.annotation?.label || null;
   const isAnnotator = window.isAnnotator();
   const isReviewer = window.isReviewer();
   const isAdmin = window.isAdmin();
   const isItemSubmitted = item.status === 'submitted' || item.status === 'reviewed' || item.status === 'rejected';
   const isSubmitted = isDatasetSubmitted || isItemSubmitted;
-  const canAnnotate = isAnnotator && !isSubmitted;
+  const canAnnotate = isAnnotator && !isSubmitted && !isLocked;
   const canReview = isReviewer && isSubmitted;
   
   body.innerHTML = `
@@ -2866,14 +2939,14 @@ window.selectLabel = function (label) {
 };
 
 /* ----- QA Annotation ----- */
-function renderQAAnnotation(body, item, isDatasetSubmitted = false) {
+function renderQAAnnotation(body, item, isDatasetSubmitted = false, isLocked = false) {
   const ans = item.annotation?.answer || '';
   const isAnnotator = window.isAnnotator();
   const isReviewer = window.isReviewer();
   const isAdmin = window.isAdmin();
   const isItemSubmitted = item.status === 'submitted' || item.status === 'reviewed' || item.status === 'rejected';
   const isSubmitted = isDatasetSubmitted || isItemSubmitted;
-  const canAnnotate = isAnnotator && !isSubmitted;
+  const canAnnotate = isAnnotator && !isSubmitted && !isLocked;
   const canReview = isReviewer && isSubmitted;
   
   body.innerHTML = `
@@ -2929,14 +3002,14 @@ function renderQAAnnotation(body, item, isDatasetSubmitted = false) {
 }
 
 /* ----- Instruction Tuning ----- */
-function renderInstructionAnnotation(body, item, isDatasetSubmitted = false) {
+function renderInstructionAnnotation(body, item, isDatasetSubmitted = false, isLocked = false) {
   const output = item.annotation?.output || '';
   const isAnnotator = window.isAnnotator();
   const isReviewer = window.isReviewer();
   const isAdmin = window.isAdmin();
   const isItemSubmitted = item.status === 'submitted' || item.status === 'reviewed' || item.status === 'rejected';
   const isSubmitted = isDatasetSubmitted || isItemSubmitted;
-  const canAnnotate = isAnnotator && !isSubmitted;
+  const canAnnotate = isAnnotator && !isSubmitted && !isLocked;
   const canReview = isReviewer && isSubmitted;
   
   body.innerHTML = `
@@ -2994,14 +3067,14 @@ function renderInstructionAnnotation(body, item, isDatasetSubmitted = false) {
 }
 
 /* ----- Text Generation ----- */
-function renderTextGenerationAnnotation(body, item, isDatasetSubmitted = false) {
+function renderTextGenerationAnnotation(body, item, isDatasetSubmitted = false, isLocked = false) {
   const output = item.annotation?.output || '';
   const isAnnotator = window.isAnnotator();
   const isReviewer = window.isReviewer();
   const isAdmin = window.isAdmin();
   const isItemSubmitted = item.status === 'submitted' || item.status === 'reviewed' || item.status === 'rejected';
   const isSubmitted = isDatasetSubmitted || isItemSubmitted;
-  const canAnnotate = isAnnotator && !isSubmitted;
+  const canAnnotate = isAnnotator && !isSubmitted && !isLocked;
   const canReview = isReviewer && isSubmitted;
   
   body.innerHTML = `
@@ -3053,7 +3126,7 @@ function renderTextGenerationAnnotation(body, item, isDatasetSubmitted = false) 
 }
 
 /* ----- NER Annotation ----- */
-function renderNERAnnotation(body, item, labels, isDatasetSubmitted = false) {
+function renderNERAnnotation(body, item, labels, isDatasetSubmitted = false, isLocked = false) {
   const existing = item.annotation?.entities || [];
   window._nerEntities = [...existing];
   window._nerLabels = labels.length ? labels : ['人名', '地名', '机构名', '时间'];
@@ -3063,7 +3136,7 @@ function renderNERAnnotation(body, item, labels, isDatasetSubmitted = false) {
   const isAdmin = window.isAdmin();
   const isItemSubmitted = item.status === 'submitted' || item.status === 'reviewed' || item.status === 'rejected';
   const isSubmitted = isDatasetSubmitted || isItemSubmitted;
-  const canAnnotate = isAnnotator && !isSubmitted;
+  const canAnnotate = isAnnotator && !isSubmitted && !isLocked;
   const canReview = isReviewer && isSubmitted;
 
   body.innerHTML = `
@@ -3421,7 +3494,7 @@ let _eventAnnotationState = {
   canAnnotate: true,
 };
 
-async function renderEventAnnotation(body, item, project, isDatasetSubmitted = false) {
+async function renderEventAnnotation(body, item, project, isDatasetSubmitted = false, isLocked = false) {
   _eventAnnotationState.data = {};
   _eventAnnotationState.selectionAnnotations = [];
   
@@ -3430,7 +3503,7 @@ async function renderEventAnnotation(body, item, project, isDatasetSubmitted = f
   const isAdmin = window.isAdmin();
   const isItemSubmitted = item.status === 'submitted' || item.status === 'reviewed' || item.status === 'rejected';
   const isSubmitted = isDatasetSubmitted || isItemSubmitted;
-  const canAnnotate = isAnnotator && !isSubmitted;
+  const canAnnotate = isAnnotator && !isSubmitted && !isLocked;
   const canReview = isReviewer && isSubmitted;
   
   _eventAnnotationState.canAnnotate = canAnnotate;
