@@ -123,6 +123,13 @@ class AnnotationStatus(str, enum.Enum):
     rejected = "rejected"
 
 
+class DatasetStatus(str, enum.Enum):
+    draft = "draft"
+    submitted = "submitted"
+    reviewed = "reviewed"
+    rejected = "rejected"
+
+
 class UserRole(str, enum.Enum):
     annotator = "annotator"
     reviewer = "reviewer"
@@ -162,6 +169,11 @@ class Dataset(Base):
     name = Column(String(200), nullable=False)
     description = Column(Text, default="")
     project_id = Column(Integer, ForeignKey("projects.id"), nullable=False)
+    status = Column(SAEnum(DatasetStatus), default=DatasetStatus.draft)
+    submitted_at = Column(DateTime, nullable=True)
+    reviewer = Column(String(100), nullable=True)
+    reviewed_at = Column(DateTime, nullable=True)
+    reject_reason = Column(Text, nullable=True)
     created_at = Column(DateTime, default=lambda: datetime.utcnow())
     updated_at = Column(DateTime, default=lambda: datetime.utcnow(), onupdate=lambda: datetime.utcnow())
 

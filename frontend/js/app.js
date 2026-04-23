@@ -1201,10 +1201,19 @@ function renderAnnotateUI(main) {
 
   const item = items[currentIndex];
   const pending = items.filter(i => i.status === 'pending').length;
+  const annotated = items.filter(i => i.status === 'annotated').length;
+  const submitted = items.filter(i => i.status === 'submitted').length;
+  const reviewed = items.filter(i => i.status === 'reviewed').length;
   const currentState = getCurrentAnnotationState(project.task_type);
   const isComplete = isAnnotationComplete(project.task_type, item, currentState);
 
   const canGoNext = isComplete || currentIndex === items.length - 1;
+  
+  const datasetStatus = dataset.status || 'draft';
+  const isDatasetSubmitted = datasetStatus === 'submitted' || datasetStatus === 'reviewed';
+  const isDatasetRejected = datasetStatus === 'rejected';
+  const canSubmitDataset = pending === 0 && datasetStatus === 'draft';
+  const canResubmitDataset = pending === 0 && isDatasetRejected;
 
   main.innerHTML = `
     <div class="breadcrumb">
@@ -1218,7 +1227,11 @@ function renderAnnotateUI(main) {
       <div>
         <h2 style="font-size:1.1rem;font-weight:600">${escHtml(dataset.name)} — 标注</h2>
         <p style="font-size:.85rem;color:var(--gray-500);margin-top:2px">
-          ${currentIndex+1} / ${items.length} &nbsp;|&nbsp; 待标注: ${pending}
+          ${currentIndex+1} / ${items.length} &nbsp;|&nbsp; 
+          待标注: ${pending} &nbsp;|&nbsp; 
+          已标注: ${annotated} &nbsp;|&nbsp; 
+          已提交: ${submitted} &nbsp;|&nbsp; 
+          已审核: ${reviewed}
         </p>
       </div>
       <div style="display:flex;gap:8px">
@@ -1231,11 +1244,55 @@ function renderAnnotateUI(main) {
       </div>
     </div>
 
-    <div style="margin-bottom:12px">
-      <div class="progress-bar">
-        <div class="progress-fill" style="width:${Math.round((items.filter(i=>i.status!=='pending').length/items.length)*100)}%"></div>
+    <div style="display:flex;align-items:center;gap:12px;margin-bottom:12px">
+      <div style="flex:1">
+        <div class="progress-bar">
+          <div class="progress-fill" style="width:${Math.round((items.filter(i=>i.status!=='pending').length/items.length)*100)}%"></div>
+        </div>
+      </div>
+      <div style="display:flex;align-items:center;gap:8px">
+        <span class="badge ${datasetStatus === 'draft' ? 'badge-info' : 
+                              datasetStatus === 'submitted' ? 'badge-warning' : 
+                              datasetStatus === 'reviewed' ? 'badge-success' : 'badge-danger'}">
+          ${datasetStatus === 'draft' ? '📝 草稿' : 
+            datasetStatus === 'submitted' ? '📤 已提交审核' : 
+            datasetStatus === 'reviewed' ? '✓ 已审核通过' : '✗ 已退回'}
+        </span>
       </div>
     </div>
+
+    ${isDatasetRejected && dataset.reject_reason ? `
+    <div style="padding:12px;background:var(--danger-light);border-radius:6px;font-size:.9rem;color:var(--danger);margin-bottom:12px">
+      <strong>⚠ 审核退回：</strong>${escHtml(dataset.reject_reason)}
+    </div>
+    ` : ''}
+
+    ${canSubmitDataset ? `
+    <div style="margin-bottom:12px;padding:14px;background:var(--success-light);border-radius:6px;display:flex;align-items:center;justify-content:space-between">
+      <div style="font-size:.9rem;color:var(--success)">
+        <strong>✓ 所有数据已标注完成</strong> — 可以提交给审核员审核
+      </div>
+      <button class="btn btn-success btn-sm" onclick="submitDatasetForReview()">📤 提交审核</button>
+    </div>
+    ` : ''}
+
+    ${canResubmitDataset ? `
+    <div style="margin-bottom:12px;padding:14px;background:var(--warning-light);border-radius:6px;display:flex;align-items:center;justify-content:space-between">
+      <div style="font-size:.9rem;color:var(--warning)">
+        <strong>⚠ 数据集已被退回</strong> — 修改后可以重新提交审核
+      </div>
+      <button class="btn btn-warning btn-sm" onclick="resubmitDatasetForReview()">📤 重新提交</button>
+    </div>
+    ` : ''}
+
+    ${isDatasetSubmitted && !isDatasetRejected ? `
+    <div style="margin-bottom:12px;padding:14px;background:var(--info-light);border-radius:6px">
+      <div style="font-size:.9rem;color:var(--info)">
+        <strong>🔒 此数据集已提交审核</strong> — 您无法再修改标注内容。
+        ${dataset.submitted_at ? `提交时间：${new Date(dataset.submitted_at).toLocaleString()}` : ''}
+      </div>
+    </div>
+    ` : ''}
 
     <div id="workflow-container"></div>
 
@@ -1250,32 +1307,65 @@ function renderAnnotateUI(main) {
   renderAnnotateBody(item, project);
 }
 
+window.submitDatasetForReview = async function () {
+  const confirmed = confirm('确定要将此数据集提交给审核员审核吗？\n提交后您将无法再修改标注内容。');
+  if (!confirmed) return;
+  
+  try {
+    await API.post(`/api/datasets/${_annotateState.datasetId}/submit-for-review`);
+    _annotateState.dataset.status = 'submitted';
+    toast('数据集已提交审核', 'success');
+    renderAnnotateUI(document.getElementById('main-content'));
+  } catch (e) {
+    toast(e.message, 'error');
+  }
+};
+
+window.resubmitDatasetForReview = async function () {
+  const confirmed = confirm('确定要重新提交此数据集给审核员审核吗？');
+  if (!confirmed) return;
+  
+  try {
+    await API.post(`/api/datasets/${_annotateState.datasetId}/resubmit`);
+    _annotateState.dataset.status = 'submitted';
+    _annotateState.dataset.reject_reason = null;
+    toast('数据集已重新提交审核', 'success');
+    renderAnnotateUI(document.getElementById('main-content'));
+  } catch (e) {
+    toast(e.message, 'error');
+  }
+};
+
 function renderAnnotateBody(item, project) {
   const body = document.getElementById('annotate-body');
   const taskType = project.task_type;
+  const dataset = _annotateState.dataset;
+  const datasetStatus = dataset?.status || 'draft';
+  const isDatasetSubmitted = datasetStatus === 'submitted' || datasetStatus === 'reviewed';
 
   if (taskType === 'text_classification') {
-    renderClassificationAnnotation(body, item, project.labels);
+    renderClassificationAnnotation(body, item, project.labels, isDatasetSubmitted);
   } else if (taskType === 'ner') {
-    renderNERAnnotation(body, item, project.labels);
+    renderNERAnnotation(body, item, project.labels, isDatasetSubmitted);
   } else if (taskType === 'qa') {
-    renderQAAnnotation(body, item);
+    renderQAAnnotation(body, item, isDatasetSubmitted);
   } else if (taskType === 'instruction_tuning') {
-    renderInstructionAnnotation(body, item);
+    renderInstructionAnnotation(body, item, isDatasetSubmitted);
   } else if (taskType === 'event_annotation') {
-    renderEventAnnotation(body, item, project);
+    renderEventAnnotation(body, item, project, isDatasetSubmitted);
   } else {
-    renderTextGenerationAnnotation(body, item);
+    renderTextGenerationAnnotation(body, item, isDatasetSubmitted);
   }
 }
 
 /* ----- Text Classification ----- */
-function renderClassificationAnnotation(body, item, labels) {
+function renderClassificationAnnotation(body, item, labels, isDatasetSubmitted = false) {
   const current = item.annotation?.label || null;
   const isAnnotator = window.isAnnotator();
   const isReviewer = window.isReviewer();
   const isAdmin = window.isAdmin();
-  const isSubmitted = item.status === 'submitted' || item.status === 'reviewed' || item.status === 'rejected';
+  const isItemSubmitted = item.status === 'submitted' || item.status === 'reviewed' || item.status === 'rejected';
+  const isSubmitted = isDatasetSubmitted || isItemSubmitted;
   const canAnnotate = (isAnnotator || isAdmin) && !isSubmitted;
   const canReview = (isReviewer || isAdmin) && isSubmitted;
   
@@ -1339,7 +1429,7 @@ function renderClassificationAnnotation(body, item, labels) {
           ` : ``}
           ${!canAnnotate && !canReview && isSubmitted ? `
           <div style="padding:12px;background:var(--info-light);border-radius:6px;font-size:.9rem;color:var(--info)">
-            此数据已${item.status === 'submitted' ? '提交审核' : item.status === 'reviewed' ? '审核通过' : '已拒绝'}，您无权修改。
+            此数据已${isDatasetSubmitted ? '提交审核' : item.status === 'submitted' ? '提交审核' : item.status === 'reviewed' ? '审核通过' : '已拒绝'}，您无权修改。
           </div>
           ` : ''}
         </div>
@@ -1349,17 +1439,52 @@ function renderClassificationAnnotation(body, item, labels) {
   window._selectedLabel = current;
 }
 
+function updateWorkflowDisplay() {
+  const { items, currentIndex, project } = _annotateState;
+  if (!items || !project) return;
+  
+  const item = items[currentIndex];
+  const currentState = getCurrentAnnotationState(project.task_type);
+  const isComplete = isAnnotationComplete(project.task_type, item, currentState);
+  
+  const workflowContainer = document.getElementById('workflow-container');
+  if (workflowContainer) {
+    workflowContainer.innerHTML = renderWorkflowIndicator(project.task_type, item);
+  }
+  
+  const nextBtn = document.querySelector('button[onclick="annotateNav(1)"]');
+  if (nextBtn) {
+    const canGoNext = isComplete || currentIndex >= items.length - 1;
+    if (canGoNext) {
+      nextBtn.disabled = false;
+      nextBtn.classList.remove('btn-disabled');
+    } else {
+      nextBtn.disabled = true;
+      nextBtn.classList.add('btn-disabled');
+    }
+  }
+}
+
 window.selectLabel = function (label) {
   window._selectedLabel = label;
   document.getElementById('selected-label').textContent = label;
   document.querySelectorAll('.label-btn').forEach(btn => {
     btn.classList.toggle('selected', btn.textContent === label);
   });
+  updateWorkflowDisplay();
 };
 
 /* ----- QA Annotation ----- */
-function renderQAAnnotation(body, item) {
+function renderQAAnnotation(body, item, isDatasetSubmitted = false) {
   const ans = item.annotation?.answer || '';
+  const isAnnotator = window.isAnnotator();
+  const isReviewer = window.isReviewer();
+  const isAdmin = window.isAdmin();
+  const isItemSubmitted = item.status === 'submitted' || item.status === 'reviewed' || item.status === 'rejected';
+  const isSubmitted = isDatasetSubmitted || isItemSubmitted;
+  const canAnnotate = (isAnnotator || isAdmin) && !isSubmitted;
+  const canReview = (isReviewer || isAdmin) && isSubmitted;
+  
   body.innerHTML = `
     <div class="annotation-layout">
       <div>
@@ -1377,22 +1502,52 @@ function renderQAAnnotation(body, item) {
           <div style="font-size:.85rem;font-weight:600;margin-bottom:12px">填写答案</div>
           <div class="form-group">
             <label>答案</label>
-            <textarea id="qa-answer" rows="4" placeholder="请根据上下文填写答案">${ans}</textarea>
+            <textarea id="qa-answer" rows="4" placeholder="请根据上下文填写答案"
+                      ${!canAnnotate ? 'disabled style="opacity:.6;cursor:not-allowed"' : ''}>${ans}</textarea>
           </div>
           <div class="form-group">
             <label>标注人</label>
-            <input type="text" id="annotator" placeholder="你的名字" value="${item.annotator || ''}">
+            <input type="text" id="annotator" placeholder="你的名字" value="${item.annotator || ''}"
+                   ${!canAnnotate ? 'disabled style="opacity:.6;cursor:not-allowed"' : ''}>
           </div>
         </div>
-        <button class="btn btn-primary" onclick="submitAnnotation('qa')">✓ 保存标注</button>
+        <div style="display:flex;flex-direction:column;gap:8px">
+          ${canAnnotate ? `
+          <button class="btn btn-primary" onclick="submitAnnotation('qa')">✓ 保存标注</button>
+          ` : ''}
+          ${canReview ? `
+          <div style="display:flex;gap:8px">
+            <button class="btn btn-success" style="flex:1" onclick="reviewItem(true)">✓ 通过</button>
+            <button class="btn btn-danger" style="flex:1" onclick="reviewItem(false)">✗ 拒绝</button>
+          </div>
+          ` : ``}
+          ${!canAnnotate && !canReview && isSubmitted ? `
+          <div style="padding:12px;background:var(--info-light);border-radius:6px;font-size:.9rem;color:var(--info)">
+            此数据已${isDatasetSubmitted ? '提交审核' : item.status === 'submitted' ? '提交审核' : item.status === 'reviewed' ? '审核通过' : '已拒绝'}，您无权修改。
+          </div>
+          ` : ''}
+        </div>
       </div>
     </div>
   `;
+  
+  const qaAnswer = document.getElementById('qa-answer');
+  if (qaAnswer && canAnnotate) {
+    qaAnswer.addEventListener('input', updateWorkflowDisplay);
+  }
 }
 
 /* ----- Instruction Tuning ----- */
-function renderInstructionAnnotation(body, item) {
+function renderInstructionAnnotation(body, item, isDatasetSubmitted = false) {
   const output = item.annotation?.output || '';
+  const isAnnotator = window.isAnnotator();
+  const isReviewer = window.isReviewer();
+  const isAdmin = window.isAdmin();
+  const isItemSubmitted = item.status === 'submitted' || item.status === 'reviewed' || item.status === 'rejected';
+  const isSubmitted = isDatasetSubmitted || isItemSubmitted;
+  const canAnnotate = (isAnnotator || isAdmin) && !isSubmitted;
+  const canReview = (isReviewer || isAdmin) && isSubmitted;
+  
   body.innerHTML = `
     <div class="annotation-layout">
       <div>
@@ -1412,22 +1567,52 @@ function renderInstructionAnnotation(body, item) {
           <div style="font-size:.85rem;font-weight:600;margin-bottom:12px">填写输出</div>
           <div class="form-group">
             <label>Output（预期输出）</label>
-            <textarea id="inst-output" rows="6" placeholder="请填写期望的模型输出">${output}</textarea>
+            <textarea id="inst-output" rows="6" placeholder="请填写期望的模型输出"
+                      ${!canAnnotate ? 'disabled style="opacity:.6;cursor:not-allowed"' : ''}>${output}</textarea>
           </div>
           <div class="form-group">
             <label>标注人</label>
-            <input type="text" id="annotator" placeholder="你的名字" value="${item.annotator || ''}">
+            <input type="text" id="annotator" placeholder="你的名字" value="${item.annotator || ''}"
+                   ${!canAnnotate ? 'disabled style="opacity:.6;cursor:not-allowed"' : ''}>
           </div>
         </div>
-        <button class="btn btn-primary" onclick="submitAnnotation('instruction')">✓ 保存标注</button>
+        <div style="display:flex;flex-direction:column;gap:8px">
+          ${canAnnotate ? `
+          <button class="btn btn-primary" onclick="submitAnnotation('instruction')">✓ 保存标注</button>
+          ` : ''}
+          ${canReview ? `
+          <div style="display:flex;gap:8px">
+            <button class="btn btn-success" style="flex:1" onclick="reviewItem(true)">✓ 通过</button>
+            <button class="btn btn-danger" style="flex:1" onclick="reviewItem(false)">✗ 拒绝</button>
+          </div>
+          ` : ``}
+          ${!canAnnotate && !canReview && isSubmitted ? `
+          <div style="padding:12px;background:var(--info-light);border-radius:6px;font-size:.9rem;color:var(--info)">
+            此数据已${isDatasetSubmitted ? '提交审核' : item.status === 'submitted' ? '提交审核' : item.status === 'reviewed' ? '审核通过' : '已拒绝'}，您无权修改。
+          </div>
+          ` : ''}
+        </div>
       </div>
     </div>
   `;
+  
+  const instOutput = document.getElementById('inst-output');
+  if (instOutput && canAnnotate) {
+    instOutput.addEventListener('input', updateWorkflowDisplay);
+  }
 }
 
 /* ----- Text Generation ----- */
-function renderTextGenerationAnnotation(body, item) {
+function renderTextGenerationAnnotation(body, item, isDatasetSubmitted = false) {
   const output = item.annotation?.output || '';
+  const isAnnotator = window.isAnnotator();
+  const isReviewer = window.isReviewer();
+  const isAdmin = window.isAdmin();
+  const isItemSubmitted = item.status === 'submitted' || item.status === 'reviewed' || item.status === 'rejected';
+  const isSubmitted = isDatasetSubmitted || isItemSubmitted;
+  const canAnnotate = (isAnnotator || isAdmin) && !isSubmitted;
+  const canReview = (isReviewer || isAdmin) && isSubmitted;
+  
   body.innerHTML = `
     <div class="annotation-layout">
       <div>
@@ -1441,31 +1626,61 @@ function renderTextGenerationAnnotation(body, item) {
           <div style="font-size:.85rem;font-weight:600;margin-bottom:12px">填写生成内容</div>
           <div class="form-group">
             <label>生成文本</label>
-            <textarea id="gen-output" rows="8" placeholder="请填写期望的生成文本">${output}</textarea>
+            <textarea id="gen-output" rows="8" placeholder="请填写期望的生成文本"
+                      ${!canAnnotate ? 'disabled style="opacity:.6;cursor:not-allowed"' : ''}>${output}</textarea>
           </div>
           <div class="form-group">
             <label>标注人</label>
-            <input type="text" id="annotator" placeholder="你的名字" value="${item.annotator || ''}">
+            <input type="text" id="annotator" placeholder="你的名字" value="${item.annotator || ''}"
+                   ${!canAnnotate ? 'disabled style="opacity:.6;cursor:not-allowed"' : ''}>
           </div>
         </div>
-        <button class="btn btn-primary" onclick="submitAnnotation('generation')">✓ 保存标注</button>
+        <div style="display:flex;flex-direction:column;gap:8px">
+          ${canAnnotate ? `
+          <button class="btn btn-primary" onclick="submitAnnotation('generation')">✓ 保存标注</button>
+          ` : ''}
+          ${canReview ? `
+          <div style="display:flex;gap:8px">
+            <button class="btn btn-success" style="flex:1" onclick="reviewItem(true)">✓ 通过</button>
+            <button class="btn btn-danger" style="flex:1" onclick="reviewItem(false)">✗ 拒绝</button>
+          </div>
+          ` : ``}
+          ${!canAnnotate && !canReview && isSubmitted ? `
+          <div style="padding:12px;background:var(--info-light);border-radius:6px;font-size:.9rem;color:var(--info)">
+            此数据已${isDatasetSubmitted ? '提交审核' : item.status === 'submitted' ? '提交审核' : item.status === 'reviewed' ? '审核通过' : '已拒绝'}，您无权修改。
+          </div>
+          ` : ''}
+        </div>
       </div>
     </div>
   `;
+  
+  const genOutput = document.getElementById('gen-output');
+  if (genOutput && canAnnotate) {
+    genOutput.addEventListener('input', updateWorkflowDisplay);
+  }
 }
 
 /* ----- NER Annotation ----- */
-function renderNERAnnotation(body, item, labels) {
+function renderNERAnnotation(body, item, labels, isDatasetSubmitted = false) {
   const existing = item.annotation?.entities || [];
   window._nerEntities = [...existing];
   window._nerLabels = labels.length ? labels : ['人名', '地名', '机构名', '时间'];
+  
+  const isAnnotator = window.isAnnotator();
+  const isReviewer = window.isReviewer();
+  const isAdmin = window.isAdmin();
+  const isItemSubmitted = item.status === 'submitted' || item.status === 'reviewed' || item.status === 'rejected';
+  const isSubmitted = isDatasetSubmitted || isItemSubmitted;
+  const canAnnotate = (isAnnotator || isAdmin) && !isSubmitted;
+  const canReview = (isReviewer || isAdmin) && isSubmitted;
 
   body.innerHTML = `
     <div class="annotation-layout">
       <div>
         <div class="card" style="margin-bottom:16px">
           <div style="font-size:.8rem;color:var(--gray-500);margin-bottom:8px;font-weight:600">文本（选中文字后选择标签）</div>
-          <div class="annotation-content-card ner-text" id="ner-text-area" onmouseup="handleNERSelection()">${escHtml(item.content.text || '')}</div>
+          <div class="annotation-content-card ner-text" id="ner-text-area" ${canAnnotate ? 'onmouseup="handleNERSelection()"' : ''} style="${!canAnnotate ? 'opacity:.6;cursor:not-allowed;user-select:none' : ''}">${escHtml(item.content.text || '')}</div>
         </div>
         <div class="card">
           <div style="font-size:.85rem;font-weight:600;margin-bottom:8px">已标注实体</div>
@@ -1477,18 +1692,36 @@ function renderNERAnnotation(body, item, labels) {
           <div style="font-size:.85rem;font-weight:600;margin-bottom:8px">实体类型</div>
           <div class="label-grid">
             ${window._nerLabels.map(l => `
-              <button class="label-btn" id="ner-label-${l}" onclick="selectNERLabel('${escHtml(l)}')">${escHtml(l)}</button>
+              <button class="label-btn" id="ner-label-${l}" 
+                      onclick="${canAnnotate ? `selectNERLabel('${escHtml(l)}')` : ''}"
+                      ${!canAnnotate ? 'disabled style="opacity:.6;cursor:not-allowed"' : ''}>${escHtml(l)}</button>
             `).join('')}
           </div>
-          <div style="font-size:.8rem;color:var(--gray-400);margin-top:8px">选中文字后点击标签</div>
+          <div style="font-size:.8rem;color:var(--gray-400);margin-top:8px">${canAnnotate ? '选中文字后点击标签' : '此数据已提交，无法修改'}</div>
         </div>
         <div class="card" style="margin-bottom:16px">
           <div class="form-group">
             <label>标注人</label>
-            <input type="text" id="annotator" placeholder="你的名字" value="${item.annotator || ''}">
+            <input type="text" id="annotator" placeholder="你的名字" value="${item.annotator || ''}"
+                   ${!canAnnotate ? 'disabled style="opacity:.6;cursor:not-allowed"' : ''}>
           </div>
         </div>
-        <button class="btn btn-primary" onclick="submitAnnotation('ner')">✓ 保存标注</button>
+        <div style="display:flex;flex-direction:column;gap:8px">
+          ${canAnnotate ? `
+          <button class="btn btn-primary" onclick="submitAnnotation('ner')">✓ 保存标注</button>
+          ` : ''}
+          ${canReview ? `
+          <div style="display:flex;gap:8px">
+            <button class="btn btn-success" style="flex:1" onclick="reviewItem(true)">✓ 通过</button>
+            <button class="btn btn-danger" style="flex:1" onclick="reviewItem(false)">✗ 拒绝</button>
+          </div>
+          ` : ``}
+          ${!canAnnotate && !canReview && isSubmitted ? `
+          <div style="padding:12px;background:var(--info-light);border-radius:6px;font-size:.9rem;color:var(--info)">
+            此数据已${isDatasetSubmitted ? '提交审核' : item.status === 'submitted' ? '提交审核' : item.status === 'reviewed' ? '审核通过' : '已拒绝'}，您无权修改。
+          </div>
+          ` : ''}
+        </div>
       </div>
     </div>
   `;
@@ -1522,6 +1755,7 @@ window.selectNERLabel = function (label) {
         window._nerSelection = null;
         sel.removeAllRanges();
         renderNEREntities();
+        updateWorkflowDisplay();
       }
     }
   }
@@ -1548,6 +1782,7 @@ function renderNEREntities() {
 window.removeNEREntity = function (idx) {
   window._nerEntities.splice(idx, 1);
   renderNEREntities();
+  updateWorkflowDisplay();
 };
 
 /* ----- Submit Annotation ----- */
@@ -1795,14 +2030,15 @@ let _eventAnnotationState = {
   canAnnotate: true,
 };
 
-async function renderEventAnnotation(body, item, project) {
+async function renderEventAnnotation(body, item, project, isDatasetSubmitted = false) {
   _eventAnnotationState.data = {};
   _eventAnnotationState.selectionAnnotations = [];
   
   const isAnnotator = window.isAnnotator();
   const isReviewer = window.isReviewer();
   const isAdmin = window.isAdmin();
-  const isSubmitted = item.status === 'submitted' || item.status === 'reviewed' || item.status === 'rejected';
+  const isItemSubmitted = item.status === 'submitted' || item.status === 'reviewed' || item.status === 'rejected';
+  const isSubmitted = isDatasetSubmitted || isItemSubmitted;
   const canAnnotate = (isAnnotator || isAdmin) && !isSubmitted;
   const canReview = (isReviewer || isAdmin) && isSubmitted;
   
@@ -2635,6 +2871,7 @@ window.updateEventAttribute = function(categoryId, attributeId, value) {
     _eventAnnotationState.data[categoryId] = {};
   }
   _eventAnnotationState.data[categoryId][attributeId] = value;
+  updateWorkflowDisplay();
 };
 
 window.removeTag = function(containerId, value) {
@@ -2655,6 +2892,7 @@ window.removeTag = function(containerId, value) {
   _eventAnnotationState.data[categoryId][attrId] = current;
   
   renderAccordionContent();
+  updateWorkflowDisplay();
 };
 
 window.addTagFromSelect = function(containerId, value) {
@@ -2690,6 +2928,7 @@ function addTag(containerId, value) {
   }
   
   renderAccordionContent();
+  updateWorkflowDisplay();
 }
 
 window.handleCascadeChange = async function(categoryId, attrId, level, value) {
