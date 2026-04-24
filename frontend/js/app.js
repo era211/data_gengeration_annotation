@@ -65,6 +65,14 @@ const ROLE_LABELS = {
   admin: '管理员'
 };
 
+const ROLE_BADGE = {
+  admin: 'badge-danger',
+  annotator: 'badge-primary',
+  reviewer: 'badge-warning',
+  first_reviewer: 'badge-info',
+  second_reviewer: 'badge-info'
+};
+
 async function checkAuth() {
   try {
     const user = await API.get('/api/auth/me');
@@ -592,18 +600,6 @@ const DATASET_STATUS_BADGE = {
    PAGE: User Management (#/users)
    ===================================================================== */
 register('#/users', renderUsersPage);
-
-const ROLE_LABELS = {
-  admin: '管理员',
-  annotator: '标注员',
-  reviewer: '审核员'
-};
-
-const ROLE_BADGE = {
-  admin: 'badge-danger',
-  annotator: 'badge-primary',
-  reviewer: 'badge-warning'
-};
 
 async function renderUsersPage() {
   const main = document.getElementById('main-content');
