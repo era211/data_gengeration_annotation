@@ -61,7 +61,7 @@ def project_stats(project_id: int, db: Session = Depends(get_db)):
     if not dataset_ids:
         return ProjectStats(
             project_id=project_id,
-            total_items=0, pending=0, annotated=0, reviewed=0, rejected=0,
+            total_items=0, pending=0, annotated=0, submitted=0, reviewed=0, rejected=0,
             progress_pct=0.0,
         )
 
@@ -73,16 +73,18 @@ def project_stats(project_id: int, db: Session = Depends(get_db)):
     )
     status_map = {s: c for s, c in counts}
     total = sum(status_map.values())
+    pending = status_map.get(AnnotationStatus.pending, 0)
     annotated = status_map.get(AnnotationStatus.annotated, 0)
+    submitted = status_map.get(AnnotationStatus.submitted, 0)
     reviewed = status_map.get(AnnotationStatus.reviewed, 0)
     rejected = status_map.get(AnnotationStatus.rejected, 0)
-    pending = status_map.get(AnnotationStatus.pending, 0)
-    done = annotated + reviewed + rejected
+    done = annotated + submitted + reviewed + rejected
     return ProjectStats(
         project_id=project_id,
         total_items=total,
         pending=pending,
         annotated=annotated,
+        submitted=submitted,
         reviewed=reviewed,
         rejected=rejected,
         progress_pct=round(done / total * 100, 1) if total else 0.0,
