@@ -8,7 +8,7 @@ from typing import Optional, List
 from pydantic import BaseModel
 from backend.database import get_db, Project, Dataset, DataItem, AnnotationStatus, DatasetStatus, ReviewMode, ReviewLevel, ReviewRecord, ErrorType, ERROR_TYPE_LABELS
 from backend.schemas import DatasetCreate, DatasetUpdate, DatasetOut, DataItemCreate, DataItemOut, DataItemAnnotate
-from backend.routes.auth import get_current_annotator, get_current_reviewer, get_current_user
+from backend.routes.auth import get_current_annotator, get_current_reviewer, get_current_user, can_review_level
 
 router = APIRouter(prefix="/api/datasets", tags=["datasets"])
 
@@ -624,7 +624,33 @@ def multi_level_review_quick(
         raise HTTPException(status_code=400, detail="Review already completed")
     
     current_level = ds.current_review_level
-    review_level_index = ds.required_review_levels.index(current_level.value) if current_level.value in ds.required_review_levels else 0
+    current_level_value = current_level.value if current_level else "first_review"
+    
+    if not can_review_level(current_user["role"], current_level_value):
+        raise HTTPException(
+            status_code=403,
+            detail=f"您没有权限在 '{current_level_value}' 阶段进行审核。您的角色是 '{current_user['role']}'。"
+        )
+    
+    username = current_user["username"]
+    if current_level_value == "second_review" and ds.first_reviewer == username:
+        raise HTTPException(
+            status_code=403,
+            detail="同一人不能同时担任初审员和复审员。您已完成初审，请等待其他审核员进行复审。"
+        )
+    if current_level_value == "final_review":
+        if ds.first_reviewer == username:
+            raise HTTPException(
+                status_code=403,
+                detail="同一人不能同时担任初审员和终审员。"
+            )
+        if ds.second_reviewer == username:
+            raise HTTPException(
+                status_code=403,
+                detail="同一人不能同时担任复审员和终审员。"
+            )
+    
+    review_level_index = ds.required_review_levels.index(current_level_value) if current_level_value in ds.required_review_levels else 0
     
     items = db.query(DataItem).filter(DataItem.dataset_id == dataset_id).all()
     
@@ -758,11 +784,36 @@ def multi_level_review_item(
     if ds.review_completed:
         raise HTTPException(status_code=400, detail="Review already completed")
     
+    current_level = ds.current_review_level
+    current_level_value = current_level.value if current_level else "first_review"
+    
+    if not can_review_level(current_user["role"], current_level_value):
+        raise HTTPException(
+            status_code=403,
+            detail=f"您没有权限在 '{current_level_value}' 阶段进行审核。您的角色是 '{current_user['role']}'。"
+        )
+    
+    username = current_user["username"]
+    if current_level_value == "second_review" and ds.first_reviewer == username:
+        raise HTTPException(
+            status_code=403,
+            detail="同一人不能同时担任初审员和复审员。您已完成初审，请等待其他审核员进行复审。"
+        )
+    if current_level_value == "final_review":
+        if ds.first_reviewer == username:
+            raise HTTPException(
+                status_code=403,
+                detail="同一人不能同时担任初审员和终审员。"
+            )
+        if ds.second_reviewer == username:
+            raise HTTPException(
+                status_code=403,
+                detail="同一人不能同时担任复审员和终审员。"
+            )
+    
     item = db.query(DataItem).filter(DataItem.id == item_id, DataItem.dataset_id == dataset_id).first()
     if not item:
         raise HTTPException(status_code=404, detail="Item not found")
-    
-    current_level = ds.current_review_level
     
     review_record = ReviewRecord(
         dataset_id=dataset_id,
@@ -818,8 +869,37 @@ def complete_multi_level_review(
     if ds.status != DatasetStatus.submitted:
         raise HTTPException(status_code=400, detail="Dataset is not submitted for review")
     
+    if ds.review_completed:
+        raise HTTPException(status_code=400, detail="Review already completed")
+    
     current_level = ds.current_review_level
-    review_level_index = ds.required_review_levels.index(current_level.value) if current_level.value in ds.required_review_levels else 0
+    current_level_value = current_level.value if current_level else "first_review"
+    
+    if not can_review_level(current_user["role"], current_level_value):
+        raise HTTPException(
+            status_code=403,
+            detail=f"您没有权限在 '{current_level_value}' 阶段进行审核。您的角色是 '{current_user['role']}'。"
+        )
+    
+    username = current_user["username"]
+    if current_level_value == "second_review" and ds.first_reviewer == username:
+        raise HTTPException(
+            status_code=403,
+            detail="同一人不能同时担任初审员和复审员。您已完成初审，请等待其他审核员进行复审。"
+        )
+    if current_level_value == "final_review":
+        if ds.first_reviewer == username:
+            raise HTTPException(
+                status_code=403,
+                detail="同一人不能同时担任初审员和终审员。"
+            )
+        if ds.second_reviewer == username:
+            raise HTTPException(
+                status_code=403,
+                detail="同一人不能同时担任复审员和终审员。"
+            )
+    
+    review_level_index = ds.required_review_levels.index(current_level_value) if current_level_value in ds.required_review_levels else 0
     
     items = db.query(DataItem).filter(DataItem.dataset_id == dataset_id).all()
     

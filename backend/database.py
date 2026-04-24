@@ -183,6 +183,8 @@ class ReviewRecord(Base):
 class UserRole(str, enum.Enum):
     annotator = "annotator"
     reviewer = "reviewer"
+    first_reviewer = "first_reviewer"
+    second_reviewer = "second_reviewer"
     admin = "admin"
 
 

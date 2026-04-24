@@ -31,18 +31,38 @@ window.getAuthState = function() {
 window.isAnnotator = function() {
   if (!_authState.isAuthenticated) return false;
   const role = _authState.currentUser?.role;
-  return role === 'annotator';
+  return role === 'annotator' || role === 'admin';
 };
 
 window.isReviewer = function() {
   if (!_authState.isAuthenticated) return false;
   const role = _authState.currentUser?.role;
-  return role === 'reviewer';
+  return role === 'reviewer' || role === 'first_reviewer' || role === 'second_reviewer' || role === 'admin';
+};
+
+window.isFirstReviewer = function() {
+  if (!_authState.isAuthenticated) return false;
+  const role = _authState.currentUser?.role;
+  return role === 'first_reviewer' || role === 'reviewer' || role === 'admin';
+};
+
+window.isSecondReviewer = function() {
+  if (!_authState.isAuthenticated) return false;
+  const role = _authState.currentUser?.role;
+  return role === 'second_reviewer' || role === 'reviewer' || role === 'admin';
 };
 
 window.isAdmin = function() {
   if (!_authState.isAuthenticated) return false;
   return _authState.currentUser?.role === 'admin';
+};
+
+const ROLE_LABELS = {
+  annotator: '标注员',
+  reviewer: '通用审核员',
+  first_reviewer: '初审员',
+  second_reviewer: '复审员',
+  admin: '管理员'
 };
 
 async function checkAuth() {
@@ -332,12 +352,16 @@ function renderRegisterPage(main) {
             <label>角色 *</label>
             <select id="reg-role" class="form-input">
               <option value="annotator">标注员</option>
-              <option value="reviewer">审核员</option>
+              <option value="first_reviewer">初审员</option>
+              <option value="second_reviewer">复审员</option>
+              <option value="reviewer">通用审核员（可进行所有阶段审核）</option>
               <option value="admin">管理员</option>
             </select>
             <div style="font-size:.8rem;color:var(--gray-500);margin-top:4px">
               <strong>标注员:</strong> 进行数据标注和提交审核<br>
-              <strong>审核员:</strong> 审核已提交的数据<br>
+              <strong>初审员:</strong> 仅能进行第一阶段审核（初审）<br>
+              <strong>复审员:</strong> 仅能进行第二阶段审核（复审）<br>
+              <strong>通用审核员:</strong> 可进行所有阶段的审核<br>
               <strong>管理员:</strong> 全部权限（包括用户管理）
             </div>
           </div>
@@ -1225,6 +1249,14 @@ const REVIEW_MODE_DESCRIPTIONS = {
   item_by_item: '需要逐条审核每条数据，最后统计结果'
 };
 
+function getReviewModeLabel(mode) {
+  return REVIEW_MODE_LABELS[mode] || '快速审核';
+}
+
+function getReviewLevelLabel(level) {
+  return REVIEW_LEVEL_LABELS[level] || level;
+}
+
 /* =====================================================================
    PAGE: Review Dataset Detail (#/review-dataset/:datasetId)
    ===================================================================== */
@@ -1297,8 +1329,8 @@ async function renderReviewDatasetPage(hash) {
       </div>
       <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
         <span class="badge ${DATASET_STATUS_BADGE[dataset.status]}">${DATASET_STATUS_LABELS[dataset.status]}</span>
-        <span class="badge ${isQuickMode ? 'badge-info' : 'badge-warning'}">${REVIEW_MODE_LABELS[reviewMode]}</span>
-        ${hasMultiLevelReview ? `<span class="badge badge-primary">${REVIEW_LEVEL_LABELS[currentReviewLevel] || currentReviewLevel}</span>` : ''}
+        <span class="badge ${isQuickMode ? 'badge-info' : 'badge-warning'}">${getReviewModeLabel(reviewMode)}</span>
+        ${hasMultiLevelReview ? `<span class="badge badge-primary">${getReviewLevelLabel(currentReviewLevel)}</span>` : ''}
       </div>
     </div>
 
@@ -1432,7 +1464,7 @@ function renderMultiLevelReviewProgress(dataset, currentReviewLevel, requiredRev
               ${idx > 0 ? '<span style="color:var(--gray-400);font-size:1.2rem">→</span>' : ''}
               <div style="display:flex;align-items:center;gap:6px;padding:8px 12px;border-radius:6px;background:${bgColor}">
                 <span class="badge ${statusClass}">${statusIcon}</span>
-                <span style="font-weight:${isCurrent ? '600' : '400'}">${REVIEW_LEVEL_LABELS[level] || level}</span>
+                <span style="font-weight:${isCurrent ? '600' : '400'}">${getReviewLevelLabel(level)}</span>
               </div>
             </div>
           `;

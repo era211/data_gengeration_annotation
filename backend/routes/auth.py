@@ -109,7 +109,7 @@ def get_current_user(request: Request, db: Session = Depends(get_db)) -> dict:
 
 
 def get_current_annotator(user: dict = Depends(get_current_user)) -> dict:
-    if user["role"] != UserRole.annotator.value:
+    if user["role"] not in [UserRole.annotator.value, UserRole.admin.value]:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Annotator role required"
@@ -118,10 +118,33 @@ def get_current_annotator(user: dict = Depends(get_current_user)) -> dict:
 
 
 def get_current_reviewer(user: dict = Depends(get_current_user)) -> dict:
-    if user["role"] != UserRole.reviewer.value:
+    if user["role"] not in [
+        UserRole.reviewer.value, 
+        UserRole.first_reviewer.value, 
+        UserRole.second_reviewer.value, 
+        UserRole.admin.value
+    ]:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Reviewer role required"
+        )
+    return user
+
+
+def get_current_first_reviewer(user: dict = Depends(get_current_user)) -> dict:
+    if user["role"] not in [UserRole.first_reviewer.value, UserRole.reviewer.value, UserRole.admin.value]:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="First reviewer role required"
+        )
+    return user
+
+
+def get_current_second_reviewer(user: dict = Depends(get_current_user)) -> dict:
+    if user["role"] not in [UserRole.second_reviewer.value, UserRole.reviewer.value, UserRole.admin.value]:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Second reviewer role required"
         )
     return user
 
@@ -133,6 +156,22 @@ def get_current_admin(user: dict = Depends(get_current_user)) -> dict:
             detail="Admin role required"
         )
     return user
+
+
+def can_review_level(user_role: str, review_level: str) -> bool:
+    """
+    Check if a user can review at a specific level.
+    - reviewer (通用审核员) and admin can review at any level
+    - first_reviewer can only review at first_review level
+    - second_reviewer can only review at second_review level
+    """
+    if user_role in [UserRole.reviewer.value, UserRole.admin.value]:
+        return True
+    if user_role == UserRole.first_reviewer.value and review_level == "first_review":
+        return True
+    if user_role == UserRole.second_reviewer.value and review_level == "second_review":
+        return True
+    return False
 
 
 class UserResponse(BaseModel):
@@ -385,6 +424,8 @@ def init_default_users(db: Session):
         ("admin", "admin123", UserRole.admin),
         ("annotator", "annotator123", UserRole.annotator),
         ("reviewer", "reviewer123", UserRole.reviewer),
+        ("first_reviewer", "first123", UserRole.first_reviewer),
+        ("second_reviewer", "second123", UserRole.second_reviewer),
     ]
     
     for username, password, role in default_users:
