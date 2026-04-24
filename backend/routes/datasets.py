@@ -39,22 +39,29 @@ def _dataset_out(ds: Dataset, db: Session) -> dict:
         DataItem.status == AnnotationStatus.annotated
     ).scalar() or 0
     
+    def _get_enum_value(enum_value, default):
+        if enum_value is None:
+            return default
+        if hasattr(enum_value, 'value'):
+            return enum_value.value
+        return str(enum_value)
+    
     out = DatasetOut.model_validate(ds)
     return {
         **out.model_dump(), 
         "item_count": count,
         "pending_count": pending,
         "annotated_count": annotated,
-        "status": ds.status.value if ds.status else "draft",
+        "status": _get_enum_value(ds.status, "draft"),
         "submitted_at": ds.submitted_at.isoformat() if ds.submitted_at else None,
         "reviewer": ds.reviewer,
         "reject_reason": ds.reject_reason,
-        "review_mode": ds.review_mode.value if ds.review_mode else "quick",
+        "review_mode": _get_enum_value(ds.review_mode, "quick"),
         "review_completed": ds.review_completed,
         "reviewed_count": ds.reviewed_count,
         "approved_count": ds.approved_count,
         "rejected_count": ds.rejected_count,
-        "current_review_level": ds.current_review_level.value if ds.current_review_level else "first_review",
+        "current_review_level": _get_enum_value(ds.current_review_level, "first_review"),
         "required_review_levels": ds.required_review_levels,
         "first_review_completed": ds.first_review_completed,
         "second_review_completed": ds.second_review_completed,

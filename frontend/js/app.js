@@ -1301,9 +1301,10 @@ async function renderReviewDatasetPage(hash) {
     reviewStats,
   };
 
-  const isSubmitted = dataset.status === 'submitted';
-  const isReviewed = dataset.status === 'reviewed';
-  const isRejected = dataset.status === 'rejected';
+  const status = dataset.status || 'draft';
+  const isSubmitted = status === 'submitted';
+  const isReviewed = status === 'reviewed';
+  const isRejected = status === 'rejected';
   const reviewMode = dataset.review_mode || 'quick';
   const canChangeMode = isSubmitted && !dataset.review_completed;
   const isQuickMode = reviewMode === 'quick';
@@ -1312,6 +1313,9 @@ async function renderReviewDatasetPage(hash) {
   const currentReviewLevel = dataset.current_review_level || 'first_review';
   const requiredReviewLevels = dataset.required_review_levels || ['first_review', 'second_review'];
   const hasMultiLevelReview = requiredReviewLevels && requiredReviewLevels.length > 1;
+
+  const statusLabel = DATASET_STATUS_LABELS[status] || status;
+  const statusBadge = DATASET_STATUS_BADGE[status] || 'badge-secondary';
 
   main.innerHTML = `
     <div class="breadcrumb">
@@ -1330,7 +1334,7 @@ async function renderReviewDatasetPage(hash) {
         </p>
       </div>
       <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-        <span class="badge ${DATASET_STATUS_BADGE[dataset.status] || 'badge-secondary'}">${DATASET_STATUS_LABELS[dataset.status] || dataset.status || '未知'}</span>
+        <span class="badge ${statusBadge}">${statusLabel}</span>
         <span class="badge ${isQuickMode ? 'badge-info' : 'badge-warning'}">${getReviewModeLabel(reviewMode)}</span>
         ${hasMultiLevelReview ? `<span class="badge badge-primary">${getReviewLevelLabel(currentReviewLevel)}</span>` : ''}
       </div>
@@ -1578,7 +1582,8 @@ function renderReviewDetail() {
   const detailContainer = document.getElementById('review-detail');
   if (!detailContainer) return;
 
-  const isSubmitted = dataset.status === 'submitted';
+  const status = dataset.status || 'draft';
+  const isSubmitted = status === 'submitted';
   const reviewMode = dataset.review_mode || 'quick';
   const isItemByItemMode = reviewMode === 'item_by_item';
   const reviewCompleted = dataset.review_completed;
