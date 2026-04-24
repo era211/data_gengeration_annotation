@@ -179,6 +179,7 @@ function updateNavigationVisibility() {
   const isAdmin = window.isAdmin();
   
   const reviewNavLink = document.getElementById('review-nav-link');
+  const analyticsNavLink = document.getElementById('analytics-nav-link');
   const projectsNavLink = document.querySelector('.header-nav a[href="#/projects"]');
   const usersNavLink = document.getElementById('users-nav-link');
   const helpNavLink = document.getElementById('help-nav-link');
@@ -188,6 +189,14 @@ function updateNavigationVisibility() {
       reviewNavLink.style.display = 'none';
     } else {
       reviewNavLink.style.display = '';
+    }
+  }
+  
+  if (analyticsNavLink) {
+    if (isAnnotator) {
+      analyticsNavLink.style.display = 'none';
+    } else {
+      analyticsNavLink.style.display = '';
     }
   }
   
@@ -229,8 +238,8 @@ function isPageAccessible(hash) {
   const isAdmin = window.isAdmin();
   
   const annotatorPages = ['#/', '#/projects', '#/project', '#/dataset', '#/annotate', '#/help'];
-  const reviewerPages = ['#/', '#/review', '#/review-dataset', '#/help'];
-  const adminPages = ['#/', '#/projects', '#/project', '#/dataset', '#/annotate', '#/review', '#/review-dataset', '#/users', '#/help'];
+  const reviewerPages = ['#/', '#/review', '#/review-dataset', '#/analytics', '#/analytics-dataset', '#/help'];
+  const adminPages = ['#/', '#/projects', '#/project', '#/dataset', '#/annotate', '#/review', '#/review-dataset', '#/analytics', '#/analytics-dataset', '#/users', '#/help'];
   
   if (isAdmin) {
     return true;
@@ -1248,12 +1257,13 @@ async function renderReviewDatasetPage(hash) {
   const project = await API.get(`/api/projects/${dataset.project_id}`).catch(() => null);
   const items = await API.get(`/api/datasets/${datasetId}/items?page_size=200`).catch(() => []);
 
+  const previousIndex = _reviewState.currentIndex || 0;
   _reviewState = {
     datasetId,
     dataset,
     project,
     items,
-    currentIndex: 0,
+    currentIndex: Math.min(previousIndex, items.length - 1),
     reviewStats,
   };
 
@@ -1264,6 +1274,10 @@ async function renderReviewDatasetPage(hash) {
   const canChangeMode = isSubmitted && !dataset.review_completed;
   const isQuickMode = reviewMode === 'quick';
   const isItemByItemMode = reviewMode === 'item_by_item';
+
+  const currentReviewLevel = dataset.current_review_level || 'first_review';
+  const requiredReviewLevels = dataset.required_review_levels || ['first_review', 'second_review'];
+  const hasMultiLevelReview = requiredReviewLevels && requiredReviewLevels.length > 0;
 
   main.innerHTML = `
     <div class="breadcrumb">
@@ -1281,11 +1295,14 @@ async function renderReviewDatasetPage(hash) {
           ${items.length} 条数据
         </p>
       </div>
-      <div style="display:flex;gap:8px;align-items:center">
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
         <span class="badge ${DATASET_STATUS_BADGE[dataset.status]}">${DATASET_STATUS_LABELS[dataset.status]}</span>
         <span class="badge ${isQuickMode ? 'badge-info' : 'badge-warning'}">${REVIEW_MODE_LABELS[reviewMode]}</span>
+        ${hasMultiLevelReview ? `<span class="badge badge-primary">${REVIEW_LEVEL_LABELS[currentReviewLevel] || currentReviewLevel}</span>` : ''}
       </div>
     </div>
+
+    ${hasMultiLevelReview ? renderMultiLevelReviewProgress(dataset, currentReviewLevel, requiredReviewLevels) : ''}
 
     ${dataset.reject_reason ? `
     <div style="padding:12px;background:var(--danger-light);border-radius:6px;font-size:.9rem;color:var(--danger);margin-bottom:16px">
@@ -1323,10 +1340,16 @@ async function renderReviewDatasetPage(hash) {
       </div>
       ` : ''}
 
-      ${isQuickMode ? `
+      ${isQuickMode && !dataset.review_completed ? `
       <div style="display:flex;gap:8px">
         <button class="btn btn-success btn-sm" onclick="showApproveDatasetModal()">✓ 审核通过</button>
         <button class="btn btn-danger btn-sm" onclick="showRejectDatasetModal()">✗ 退回修改</button>
+      </div>
+      ` : ''}
+      
+      ${isQuickMode && dataset.review_completed ? `
+      <div style="padding:12px;background:var(--info-light);border-radius:6px;font-size:.9rem;color:var(--info)">
+        <strong>ℹ️ 此数据集已完成审核</strong> — 无法再进行审核操作。
       </div>
       ` : ''}
 
@@ -1358,12 +1381,110 @@ async function renderReviewDatasetPage(hash) {
         <button class="btn btn-sm btn-secondary" onclick="reviewNav(1)" ${_reviewState.currentIndex >= items.length - 1 ? 'disabled' : ''}>下一条 ▶</button>
       </div>
     </div>
+    <div class="card" style="margin-bottom:16px;max-height:200px;overflow-y:auto">
+      <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(100px,1fr));gap:8px;padding:12px" id="review-item-list">
+        ${renderReviewItemList(items, _reviewState.currentIndex)}
+      </div>
+    </div>
     ` : ''}
 
     <div id="review-detail"></div>
   `;
 
   renderReviewDetail();
+  attachReviewItemListEvents();
+}
+
+function renderMultiLevelReviewProgress(dataset, currentReviewLevel, requiredReviewLevels) {
+  const levels = requiredReviewLevels || ['first_review', 'second_review'];
+  
+  if (!levels || levels.length === 0) {
+    return '';
+  }
+
+  return `
+    <div class="card" style="margin-bottom:16px;padding:16px">
+      <div style="font-weight:600;margin-bottom:12px">📋 多级审核进度</div>
+      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+        ${levels.map((level, idx) => {
+          const isCompleted = 
+            (level === 'first_review' && dataset.first_review_completed) ||
+            (level === 'second_review' && dataset.second_review_completed) ||
+            (level === 'final_review' && dataset.final_review_completed);
+          const isCurrent = currentReviewLevel === level;
+          
+          let statusClass = 'badge-gray';
+          let statusIcon = '○';
+          let bgColor = 'var(--gray-50)';
+          
+          if (isCompleted) {
+            statusClass = 'badge-success';
+            statusIcon = '✓';
+            bgColor = 'var(--success-light)';
+          } else if (isCurrent) {
+            statusClass = 'badge-warning';
+            statusIcon = '▶';
+            bgColor = 'var(--warning-light)';
+          }
+          
+          return `
+            <div style="display:flex;align-items:center;gap:4px">
+              ${idx > 0 ? '<span style="color:var(--gray-400);font-size:1.2rem">→</span>' : ''}
+              <div style="display:flex;align-items:center;gap:6px;padding:8px 12px;border-radius:6px;background:${bgColor}">
+                <span class="badge ${statusClass}">${statusIcon}</span>
+                <span style="font-weight:${isCurrent ? '600' : '400'}">${REVIEW_LEVEL_LABELS[level] || level}</span>
+              </div>
+            </div>
+          `;
+        }).join('')}
+      </div>
+      ${dataset.first_reviewer || dataset.second_reviewer || dataset.final_reviewer ? `
+      <div style="margin-top:12px;padding-top:12px;border-top:1px solid var(--gray-200);font-size:.85rem;color:var(--gray-600)">
+        ${dataset.first_reviewer ? `<span>初审人: <strong>${dataset.first_reviewer}</strong>${dataset.first_reviewed_at ? ` (${new Date(dataset.first_reviewed_at).toLocaleString('zh-CN')})` : ''}</span>` : ''}
+        ${dataset.second_reviewer ? `<span style="margin-left:16px">复审人: <strong>${dataset.second_reviewer}</strong>${dataset.second_reviewed_at ? ` (${new Date(dataset.second_reviewed_at).toLocaleString('zh-CN')})` : ''}</span>` : ''}
+        ${dataset.final_reviewer ? `<span style="margin-left:16px">终审人: <strong>${dataset.final_reviewer}</strong>${dataset.final_reviewed_at ? ` (${new Date(dataset.final_reviewed_at).toLocaleString('zh-CN')})` : ''}</span>` : ''}
+      </div>
+      ` : ''}
+    </div>
+  `;
+}
+
+function renderReviewItemList(items, currentIndex) {
+  return items.map((item, index) => {
+    const isActive = index === currentIndex;
+    const statusClass = item.status === 'reviewed' ? 'reviewed' : 
+                         item.status === 'rejected' ? 'rejected' : 'pending';
+    const statusBadge = item.status === 'reviewed' ? '✓' : 
+                        item.status === 'rejected' ? '✗' : '';
+    
+    return `
+      <div class="review-item-badge ${isActive ? 'active' : ''} ${statusClass}" 
+           data-index="${index}" 
+           style="padding:8px 12px;border-radius:6px;cursor:pointer;text-align:center;
+                  border:2px solid ${isActive ? 'var(--primary)' : 'var(--gray-200)'};
+                  background:${isActive ? 'var(--primary-light)' : 'white'};
+                  font-weight:${isActive ? '600' : '400'}">
+        <div style="font-size:.9rem">#${index + 1}</div>
+        <div style="font-size:.7rem;color:var(--gray-500);margin-top:2px">
+          ${statusBadge} ${STATUS_LABELS[item.status] || '待审核'}
+        </div>
+      </div>
+    `;
+  }).join('');
+}
+
+function attachReviewItemListEvents() {
+  const itemList = document.getElementById('review-item-list');
+  if (!itemList) return;
+  
+  const badges = itemList.querySelectorAll('.review-item-badge');
+  badges.forEach(badge => {
+    badge.addEventListener('click', () => {
+      const index = parseInt(badge.getAttribute('data-index'));
+      _reviewState.currentIndex = index;
+      renderReviewDatasetPage(`#/review-dataset/${_reviewState.datasetId}`);
+    });
+  });
 }
 
 function renderReviewProgress(items, reviewStats) {
@@ -1687,31 +1808,108 @@ window.setReviewMode = async function (mode) {
 };
 
 window.reviewCurrentItem = async function (approved) {
-  const { items, currentIndex, datasetId } = _reviewState;
+  const { items, currentIndex, datasetId, dataset } = _reviewState;
   const item = items[currentIndex];
+  const hasMultiLevel = dataset?.required_review_levels && dataset.required_review_levels.length > 0;
+  const currentLevel = dataset?.current_review_level || 'first_review';
 
-  let rejectReason = '';
   if (!approved) {
-    rejectReason = prompt('请输入拒绝原因（可选）：');
-    if (rejectReason === null) return;
+    window._pendingReviewItem = { item, approved, datasetId, hasMultiLevel, currentLevel };
+    showRejectItemModal();
+    return;
   }
 
+  await doReviewCurrentItem(item, approved, null, null, null);
+};
+
+function showRejectItemModal() {
+  const pending = window._pendingReviewItem;
+  if (!pending) return;
+  
+  const { item, currentLevel } = pending;
+  const itemIndex = _reviewState.currentIndex + 1;
+  
+  openModal(`
+    <div class="modal-title">拒绝数据项 #${itemIndex}</div>
+    <div style="margin-bottom:16px">
+      <div style="font-size:.85rem;font-weight:600;margin-bottom:8px">当前审核级别: ${REVIEW_LEVEL_LABELS[currentLevel] || currentLevel}</div>
+      <div style="font-size:.85rem;color:var(--gray-600);padding:12px;background:var(--gray-50);border-radius:6px;max-height:100px;overflow-y:auto">
+        ${escHtml(itemSummary(item.content) || '查看详情了解内容')}
+      </div>
+    </div>
+    <div class="form-group">
+      <label>拒绝原因</label>
+      <textarea id="reject-item-reason-input" rows="3" placeholder="请输入拒绝原因..."></textarea>
+    </div>
+    <div class="form-group">
+      <label>错误类型（可多选）</label>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px">
+        ${Object.entries(ERROR_TYPE_LABELS).map(([key, label]) => `
+          <label style="display:flex;align-items:center;gap:6px;cursor:pointer;padding:6px 8px;border-radius:4px;background:var(--gray-50)">
+            <input type="checkbox" class="item-error-type-checkbox" value="${key}">
+            <span style="font-size:.8rem">${label}</span>
+          </label>
+        `).join('')}
+      </div>
+    </div>
+    <div class="form-group">
+      <label>审核备注（可选）</label>
+      <textarea id="review-item-comments-input" rows="2" placeholder="请输入其他审核备注..."></textarea>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-secondary" onclick="closeModal()">取消</button>
+      <button class="btn btn-danger" onclick="doRejectCurrentItem()">✗ 确认拒绝</button>
+    </div>
+  `);
+}
+
+window.doRejectCurrentItem = async function () {
+  const pending = window._pendingReviewItem;
+  if (!pending) return;
+  
+  const rejectReason = document.getElementById('reject-item-reason-input')?.value?.trim() || '审核未通过';
+  const reviewComments = document.getElementById('review-item-comments-input')?.value?.trim() || null;
+  
+  const errorTypes = [];
+  document.querySelectorAll('.item-error-type-checkbox:checked').forEach(cb => {
+    errorTypes.push(cb.value);
+  });
+  
+  await doReviewCurrentItem(pending.item, false, rejectReason, errorTypes.length > 0 ? errorTypes : null, reviewComments);
+  closeModal();
+  window._pendingReviewItem = null;
+};
+
+async function doReviewCurrentItem(item, approved, rejectReason, errorTypes, reviewComments) {
+  const { datasetId, dataset } = _reviewState;
+  const hasMultiLevel = dataset?.required_review_levels && dataset.required_review_levels.length > 0;
+
   try {
-    const url = rejectReason 
-      ? `/api/datasets/${datasetId}/items/${item.id}/review-item?approved=${approved}&reject_reason=${encodeURIComponent(rejectReason)}`
-      : `/api/datasets/${datasetId}/items/${item.id}/review-item?approved=${approved}`;
+    let result;
+    if (hasMultiLevel) {
+      result = await API.post(`/api/datasets/${datasetId}/items/${item.id}/multi-level-review-item`, {
+        approved,
+        reject_reason: rejectReason,
+        error_types: errorTypes,
+        review_comments: reviewComments
+      });
+    } else {
+      const url = rejectReason 
+        ? `/api/datasets/${datasetId}/items/${item.id}/review-item?approved=${approved}&reject_reason=${encodeURIComponent(rejectReason)}`
+        : `/api/datasets/${datasetId}/items/${item.id}/review-item?approved=${approved}`;
+      result = await API.post(url);
+    }
     
-    const result = await API.post(url);
     item.status = approved ? 'reviewed' : 'rejected';
     if (!approved && rejectReason) {
       item.annotation = item.annotation || {};
       item.annotation.reject_reason = rejectReason;
     }
     
-    if (_reviewState.reviewStats) {
-      _reviewState.reviewStats.reviewed_count = result.reviewed_count;
-      _reviewState.reviewStats.approved_count = result.approved_count;
-      _reviewState.reviewStats.rejected_count = result.rejected_count;
+    if (_reviewState.reviewStats && result) {
+      _reviewState.reviewStats.reviewed_count = result.reviewed_count ?? _reviewState.reviewStats.reviewed_count;
+      _reviewState.reviewStats.approved_count = result.approved_count ?? _reviewState.reviewStats.approved_count;
+      _reviewState.reviewStats.rejected_count = result.rejected_count ?? _reviewState.reviewStats.rejected_count;
     }
     
     toast(approved ? '已通过审核' : '已拒绝', approved ? 'success' : 'error');
@@ -1719,7 +1917,7 @@ window.reviewCurrentItem = async function (approved) {
   } catch (e) {
     toast(e.message, 'error');
   }
-};
+}
 
 window.showApproveDatasetModal = function () {
   const { datasetId } = _reviewState;
@@ -1739,12 +1937,32 @@ window.showApproveDatasetModal = function () {
 };
 
 window.showRejectDatasetModal = function () {
-  const { datasetId } = _reviewState;
+  const { datasetId, dataset } = _reviewState;
+  const currentLevel = dataset?.current_review_level || 'first_review';
+  
   openModal(`
     <div class="modal-title">退回修改</div>
+    <div style="margin-bottom:16px">
+      <div style="font-size:.85rem;font-weight:600;margin-bottom:8px">当前审核级别: ${REVIEW_LEVEL_LABELS[currentLevel] || currentLevel}</div>
+    </div>
     <div class="form-group">
       <label>退回原因</label>
-      <textarea id="reject-reason-input" rows="4" placeholder="请输入退回原因..."></textarea>
+      <textarea id="reject-reason-input" rows="3" placeholder="请输入退回原因..."></textarea>
+    </div>
+    <div class="form-group">
+      <label>错误类型（可多选）</label>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+        ${Object.entries(ERROR_TYPE_LABELS).map(([key, label]) => `
+          <label style="display:flex;align-items:center;gap:6px;cursor:pointer;padding:6px 8px;border-radius:4px;background:var(--gray-50)">
+            <input type="checkbox" class="error-type-checkbox" value="${key}">
+            <span style="font-size:.85rem">${label}</span>
+          </label>
+        `).join('')}
+      </div>
+    </div>
+    <div class="form-group">
+      <label>审核备注（可选）</label>
+      <textarea id="review-comments-input" rows="2" placeholder="请输入其他审核备注..."></textarea>
     </div>
     <div style="font-size:.85rem;color:var(--gray-500);margin-bottom:16px">
       退回后，标注员可以修改标注内容并重新提交。
@@ -1757,24 +1975,55 @@ window.showRejectDatasetModal = function () {
 };
 
 window.approveDataset = async function () {
-  const { datasetId } = _reviewState;
+  const { datasetId, dataset } = _reviewState;
+  const hasMultiLevel = dataset?.required_review_levels && dataset.required_review_levels.length > 0;
   
   try {
-    await API.post(`/api/datasets/${datasetId}/review-quick?approved=true`);
+    let result;
+    if (hasMultiLevel) {
+      result = await API.post(`/api/datasets/${datasetId}/multi-level-review-quick`, {
+        approved: true,
+        review_comments: '审核通过'
+      });
+    } else {
+      result = await API.post(`/api/datasets/${datasetId}/review-quick?approved=true`);
+    }
     closeModal();
-    toast('数据集已审核通过', 'success');
-    navigate('#/review');
+    
+    if (hasMultiLevel && result.current_review_level && !result.review_completed) {
+      toast(`已通过${REVIEW_LEVEL_LABELS[dataset.current_review_level] || dataset.current_review_level}，进入${REVIEW_LEVEL_LABELS[result.current_review_level] || result.current_review_level}`, 'success');
+      renderReviewDatasetPage(`#/review-dataset/${datasetId}`);
+    } else {
+      toast('数据集已审核通过', 'success');
+      navigate('#/review');
+    }
   } catch (e) {
     toast(e.message, 'error');
   }
 };
 
 window.rejectDataset = async function () {
-  const { datasetId } = _reviewState;
+  const { datasetId, dataset } = _reviewState;
+  const hasMultiLevel = dataset?.required_review_levels && dataset.required_review_levels.length > 0;
   const rejectReason = document.getElementById('reject-reason-input')?.value?.trim() || '审核未通过';
+  const reviewComments = document.getElementById('review-comments-input')?.value?.trim() || null;
+  
+  const errorTypes = [];
+  document.querySelectorAll('.error-type-checkbox:checked').forEach(cb => {
+    errorTypes.push(cb.value);
+  });
   
   try {
-    await API.post(`/api/datasets/${datasetId}/review-quick?approved=false&reject_reason=${encodeURIComponent(rejectReason)}`);
+    if (hasMultiLevel) {
+      await API.post(`/api/datasets/${datasetId}/multi-level-review-quick`, {
+        approved: false,
+        reject_reason: rejectReason,
+        error_types: errorTypes.length > 0 ? errorTypes : null,
+        review_comments: reviewComments
+      });
+    } else {
+      await API.post(`/api/datasets/${datasetId}/review-quick?approved=false&reject_reason=${encodeURIComponent(rejectReason)}`);
+    }
     closeModal();
     toast('数据集已退回修改', 'error');
     navigate('#/review');
@@ -1784,16 +2033,29 @@ window.rejectDataset = async function () {
 };
 
 window.completeItemReview = async function () {
-  const { datasetId, reviewStats } = _reviewState;
+  const { datasetId, reviewStats, dataset } = _reviewState;
+  const hasMultiLevel = dataset?.required_review_levels && dataset.required_review_levels.length > 0;
+  const currentLevel = dataset?.current_review_level || 'first_review';
   
-  if (!confirm(`确认完成审核？\n\n已通过: ${reviewStats?.approved_count || 0} 条\n已拒绝: ${reviewStats?.rejected_count || 0} 条\n\n如果有拒绝的数据，整个数据集将被退回修改。`)) {
+  if (!confirm(`确认完成${REVIEW_LEVEL_LABELS[currentLevel] || currentLevel}？\n\n已通过: ${reviewStats?.approved_count || 0} 条\n已拒绝: ${reviewStats?.rejected_count || 0} 条\n\n如果有拒绝的数据，整个数据集将被退回修改。`)) {
     return;
   }
   
   try {
-    const result = await API.post(`/api/datasets/${datasetId}/complete-item-review`);
-    toast(`审核完成！状态: ${result.status === 'reviewed' ? '已通过' : '已退回'}`, 'success');
-    navigate('#/review');
+    let result;
+    if (hasMultiLevel) {
+      result = await API.post(`/api/datasets/${datasetId}/complete-multi-level-review`);
+    } else {
+      result = await API.post(`/api/datasets/${datasetId}/complete-item-review`);
+    }
+    
+    if (hasMultiLevel && result.current_review_level && !result.review_completed) {
+      toast(`已完成${REVIEW_LEVEL_LABELS[currentLevel] || currentLevel}，进入${REVIEW_LEVEL_LABELS[result.current_review_level] || result.current_review_level}`, 'success');
+      renderReviewDatasetPage(`#/review-dataset/${datasetId}`);
+    } else {
+      toast(`审核完成！状态: ${result.status === 'reviewed' ? '已通过' : '已退回'}`, 'success');
+      navigate('#/review');
+    }
   } catch (e) {
     toast(e.message, 'error');
   }
@@ -4628,3 +4890,700 @@ window.reviewEventItem = async function (approved) {
     toast(e.message, 'error');
   }
 };
+
+
+const REVIEW_LEVEL_LABELS = {
+  first_review: '初审',
+  second_review: '复审',
+  final_review: '终审'
+};
+
+const ERROR_TYPE_LABELS = {
+  missing_annotation: '标注缺失',
+  incorrect_label: '标签错误',
+  incomplete_annotation: '标注不完整',
+  inconsistent_annotation: '标注不一致',
+  boundary_error: '边界错误',
+  classification_error: '分类错误',
+  other_error: '其他错误'
+};
+
+let _analyticsCharts = {};
+
+register('#/analytics', renderAnalyticsPage);
+register('#/analytics/', renderAnalyticsPage);
+register('#/analytics-dataset', renderAnalyticsDatasetPage);
+
+async function renderAnalyticsPage() {
+  const main = document.getElementById('main-content');
+  main.innerHTML = `<div class="spinner" style="margin:60px auto;display:block"></div>`;
+
+  const datasets = await API.get('/api/datasets/all').catch(() => []);
+  const projects = await API.get('/api/projects').catch(() => []);
+  const projectsMap = {};
+  projects.forEach(p => { projectsMap[p.id] = p; });
+
+  const reviewedDatasets = datasets.filter(d => d.status === 'reviewed' || d.status === 'rejected');
+
+  main.innerHTML = `
+    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:24px">
+      <div>
+        <h1 style="font-size:1.5rem;font-weight:700">📊 数据分析中心</h1>
+        <p style="color:var(--gray-500);font-size:.9rem;margin-top:4px">查看审核统计、错误类型分析和标注一致性</p>
+      </div>
+    </div>
+
+    ${renderOverviewStats(datasets)}
+
+    <div class="card" style="margin-bottom:24px">
+      <div class="card-header">
+        <span class="card-title">📋 已审核数据集</span>
+        <span style="color:var(--gray-400);font-size:.85rem">${reviewedDatasets.length} 个数据集</span>
+      </div>
+      ${reviewedDatasets.length === 0 ? `
+        <div class="empty-state" style="padding:40px">
+          <p>暂无已审核的数据集</p>
+        </div>
+      ` : `
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>数据集名称</th>
+                <th>所属项目</th>
+                <th>数据条目</th>
+                <th>审核状态</th>
+                <th>审核进度</th>
+                <th>操作</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${reviewedDatasets.map(ds => {
+                const project = projectsMap[ds.project_id];
+                const total = ds.item_count || 0;
+                const reviewed = ds.reviewed_count || 0;
+                const progress = total > 0 ? Math.round((reviewed / total) * 100) : 0;
+                
+                return `
+                  <tr>
+                    <td style="font-weight:500">${escHtml(ds.name)}</td>
+                    <td>${project ? escHtml(project.name) : '-'}</td>
+                    <td>
+                      <div style="font-size:.9rem">
+                        <span style="color:var(--success)">${ds.approved_count || 0} 通过</span> / 
+                        <span style="color:var(--danger)">${ds.rejected_count || 0} 拒绝</span> / 
+                        <span>${total} 总数</span>
+                      </div>
+                    </td>
+                    <td><span class="badge ${DATASET_STATUS_BADGE[ds.status]}">${DATASET_STATUS_LABELS[ds.status]}</span></td>
+                    <td>
+                      <div style="display:flex;align-items:center;gap:8px">
+                        <div class="progress-bar" style="flex:1;height:8px">
+                          <div class="progress-fill" style="width:${progress}%;height:100%"></div>
+                        </div>
+                        <span style="font-size:.85rem;color:var(--gray-500)">${progress}%</span>
+                      </div>
+                    </td>
+                    <td>
+                      <button class="btn btn-sm btn-primary" onclick="navigate('#/analytics-dataset/${ds.id}')">📊 分析</button>
+                    </td>
+                  </tr>
+                `;
+              }).join('')}
+            </tbody>
+          </table>
+        </div>
+      `}
+    </div>
+  `;
+}
+
+function renderOverviewStats(datasets) {
+  const total = datasets.length;
+  const submitted = datasets.filter(d => d.status === 'submitted').length;
+  const reviewed = datasets.filter(d => d.status === 'reviewed').length;
+  const rejected = datasets.filter(d => d.status === 'rejected').length;
+
+  let totalItems = 0;
+  let totalApproved = 0;
+  let totalRejected = 0;
+  datasets.forEach(d => {
+    totalItems += d.item_count || 0;
+    totalApproved += d.approved_count || 0;
+    totalRejected += d.rejected_count || 0;
+  });
+
+  return `
+    <div class="grid grid-4" style="margin-bottom:24px">
+      <div class="stat-box">
+        <div class="stat-num">${total}</div>
+        <div class="stat-label">总数据集</div>
+      </div>
+      <div class="stat-box">
+        <div class="stat-num" style="color:var(--warning)">${submitted}</div>
+        <div class="stat-label">待审核</div>
+      </div>
+      <div class="stat-box">
+        <div class="stat-num" style="color:var(--success)">${reviewed}</div>
+        <div class="stat-label">已通过</div>
+      </div>
+      <div class="stat-box">
+        <div class="stat-num" style="color:var(--danger)">${rejected}</div>
+        <div class="stat-label">已退回</div>
+      </div>
+    </div>
+    <div class="grid grid-3" style="margin-bottom:24px">
+      <div class="stat-box">
+        <div class="stat-num" style="font-size:1.5rem">${totalItems}</div>
+        <div class="stat-label">总数据条目</div>
+      </div>
+      <div class="stat-box">
+        <div class="stat-num" style="font-size:1.5rem;color:var(--success)">${totalApproved}</div>
+        <div class="stat-label">已通过条目</div>
+      </div>
+      <div class="stat-box">
+        <div class="stat-num" style="font-size:1.5rem;color:var(--danger)">${totalRejected}</div>
+        <div class="stat-label">已拒绝条目</div>
+      </div>
+    </div>
+  `;
+}
+
+async function renderAnalyticsDatasetPage(hash) {
+  const datasetId = parseInt(hash.split('/')[2]);
+  const main = document.getElementById('main-content');
+  main.innerHTML = `<div class="spinner" style="margin:60px auto;display:block"></div>`;
+
+  const [dataset, errorStats, consistencyStats, reviewHistory] = await Promise.all([
+    API.get(`/api/datasets/${datasetId}`).catch(() => null),
+    API.get(`/api/datasets/${datasetId}/error-type-stats`).catch(() => null),
+    API.get(`/api/datasets/${datasetId}/annotation-consistency`).catch(() => null),
+    API.get(`/api/datasets/${datasetId}/review-history`).catch(() => null),
+  ]);
+
+  if (!dataset) {
+    main.innerHTML = '<div class="empty-state"><p>数据集不存在</p></div>';
+    return;
+  }
+
+  main.innerHTML = `
+    <div class="breadcrumb">
+      <a href="#/analytics">数据分析中心</a>
+      <span>›</span>
+      <span>${escHtml(dataset.name)}</span>
+    </div>
+
+    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:24px">
+      <div>
+        <h1 style="font-size:1.4rem;font-weight:700">📊 ${escHtml(dataset.name)} - 数据分析</h1>
+        <p style="color:var(--gray-500);font-size:.9rem;margin-top:4px">
+          状态: <span class="badge ${DATASET_STATUS_BADGE[dataset.status]}">${DATASET_STATUS_LABELS[dataset.status]}</span>
+          &nbsp;|&nbsp;
+          数据条目: ${dataset.item_count || 0}
+        </p>
+      </div>
+    </div>
+
+    ${renderDatasetOverviewStats(dataset)}
+
+    <div class="grid grid-2" style="margin-bottom:24px">
+      <div class="card">
+        <div class="card-header">
+          <span class="card-title">📈 错误类型统计</span>
+        </div>
+        <div style="height:300px;padding:16px">
+          <canvas id="error-type-chart"></canvas>
+        </div>
+        ${errorStats ? renderErrorTypeTable(errorStats) : ''}
+      </div>
+      <div class="card">
+        <div class="card-header">
+          <span class="card-title">📊 标注一致性分析</span>
+        </div>
+        <div style="height:300px;padding:16px">
+          <canvas id="consistency-chart"></canvas>
+        </div>
+        ${consistencyStats ? renderConsistencyTable(consistencyStats) : ''}
+      </div>
+    </div>
+
+    ${renderReviewHistory(reviewHistory)}
+
+    ${renderHeatmapSection(dataset)}
+  `;
+
+  setTimeout(() => {
+    renderErrorTypeChart(errorStats);
+    renderConsistencyChart(consistencyStats);
+  }, 100);
+}
+
+function renderDatasetOverviewStats(dataset) {
+  const total = dataset.item_count || 0;
+  const reviewed = dataset.reviewed_count || 0;
+  const approved = dataset.approved_count || 0;
+  const rejected = dataset.rejected_count || 0;
+  const pending = total - reviewed;
+  
+  const approvalRate = total > 0 ? Math.round((approved / total) * 100) : 0;
+  const rejectionRate = total > 0 ? Math.round((rejected / total) * 100) : 0;
+
+  return `
+    <div class="grid grid-4" style="margin-bottom:24px">
+      <div class="stat-box">
+        <div class="stat-num" style="font-size:1.5rem">${total}</div>
+        <div class="stat-label">总数据</div>
+      </div>
+      <div class="stat-box">
+        <div class="stat-num" style="font-size:1.5rem;color:var(--success)">${approved}</div>
+        <div class="stat-label">已通过 (${approvalRate}%)</div>
+      </div>
+      <div class="stat-box">
+        <div class="stat-num" style="font-size:1.5rem;color:var(--danger)">${rejected}</div>
+        <div class="stat-label">已拒绝 (${rejectionRate}%)</div>
+      </div>
+      <div class="stat-box">
+        <div class="stat-num" style="font-size:1.5rem;color:var(--gray-400)">${pending}</div>
+        <div class="stat-label">待审核</div>
+      </div>
+    </div>
+    ${dataset.required_review_levels && dataset.required_review_levels.length > 0 ? `
+    <div class="card" style="margin-bottom:24px;padding:16px">
+      <div style="font-weight:600;margin-bottom:12px">📋 多级审核进度</div>
+      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+        ${dataset.required_review_levels.map((level, idx) => {
+          const isCompleted = 
+            (level === 'first_review' && dataset.first_review_completed) ||
+            (level === 'second_review' && dataset.second_review_completed) ||
+            (level === 'final_review' && dataset.final_review_completed);
+          const isCurrent = dataset.current_review_level === level;
+          
+          let statusClass = 'badge-gray';
+          let statusIcon = '○';
+          if (isCompleted) {
+            statusClass = 'badge-success';
+            statusIcon = '✓';
+          } else if (isCurrent) {
+            statusClass = 'badge-warning';
+            statusIcon = '▶';
+          }
+          
+          return `
+            <div style="display:flex;align-items:center;gap:4px">
+              ${idx > 0 ? '<span style="color:var(--gray-400)">→</span>' : ''}
+              <span class="badge ${statusClass}">${statusIcon} ${REVIEW_LEVEL_LABELS[level] || level}</span>
+            </div>
+          `;
+        }).join('')}
+      </div>
+    </div>
+    ` : ''}
+  `;
+}
+
+function renderErrorTypeTable(errorStats) {
+  if (!errorStats || !errorStats.error_stats) return '';
+  
+  const stats = errorStats.error_stats;
+  const entries = Object.entries(stats).filter(([key, value]) => value.count > 0);
+  
+  if (entries.length === 0) {
+    return `
+      <div style="padding:16px;text-align:center;color:var(--gray-400)">
+        暂无错误类型统计数据
+      </div>
+    `;
+  }
+
+  return `
+    <div style="padding:0 16px 16px">
+      <div style="font-size:.85rem;font-weight:600;margin-bottom:8px">详细统计</div>
+      <div class="table-wrap" style="max-height:200px;overflow-y:auto">
+        <table style="font-size:.85rem">
+          <thead>
+            <tr>
+              <th>错误类型</th>
+              <th>数量</th>
+              <th>占比</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${entries.map(([key, value]) => `
+              <tr>
+                <td style="font-weight:500">${value.label || ERROR_TYPE_LABELS[key] || key}</td>
+                <td>${value.count}</td>
+                <td>
+                  <div style="display:flex;align-items:center;gap:8px">
+                    <div class="progress-bar" style="flex:1;height:6px">
+                      <div class="progress-fill" style="width:${value.percentage}%;height:100%"></div>
+                    </div>
+                    <span>${value.percentage}%</span>
+                  </div>
+                </td>
+              </tr>
+            `).join('')}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  `;
+}
+
+function renderConsistencyTable(consistencyStats) {
+  if (!consistencyStats || !consistencyStats.consistency_matrix) return '';
+  
+  const matrix = consistencyStats.consistency_matrix;
+  const entries = Object.entries(matrix);
+  
+  if (entries.length === 0) {
+    return `
+      <div style="padding:16px;text-align:center;color:var(--gray-400)">
+        暂无标注一致性分析数据（需要至少2级审核）
+      </div>
+    `;
+  }
+
+  return `
+    <div style="padding:0 16px 16px">
+      <div style="font-size:.85rem;font-weight:600;margin-bottom:8px">一致性详情</div>
+      <div style="font-size:.85rem;color:var(--gray-600);margin-bottom:8px">
+        整体一致性: <span style="font-weight:600;color:${consistencyStats.overall_consistency >= 80 ? 'var(--success)' : consistencyStats.overall_consistency >= 60 ? 'var(--warning)' : 'var(--danger)'}">${consistencyStats.overall_consistency}%</span>
+      </div>
+      <div class="table-wrap" style="max-height:200px;overflow-y:auto">
+        <table style="font-size:.85rem">
+          <thead>
+            <tr>
+              <th>对比级别</th>
+              <th>一致数量</th>
+              <th>不一致数量</th>
+              <th>一致率</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${entries.map(([key, value]) => {
+              const [level1, level2] = key.split('_vs_');
+              const label1 = REVIEW_LEVEL_LABELS[level1] || level1;
+              const label2 = REVIEW_LEVEL_LABELS[level2] || level2;
+              
+              return `
+                <tr>
+                  <td style="font-weight:500">${label1} vs ${label2}</td>
+                  <td style="color:var(--success)">${value.matches}</td>
+                  <td style="color:var(--danger)">${value.mismatches}</td>
+                  <td>
+                    <span class="badge ${value.consistency_rate >= 80 ? 'badge-success' : value.consistency_rate >= 60 ? 'badge-warning' : 'badge-danger'}">
+                      ${value.consistency_rate}%
+                    </span>
+                  </td>
+                </tr>
+              `;
+            }).join('')}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  `;
+}
+
+function renderReviewHistory(reviewHistory) {
+  if (!reviewHistory || !reviewHistory.review_history || reviewHistory.review_history.length === 0) {
+    return '';
+  }
+
+  const history = reviewHistory.review_history;
+
+  return `
+    <div class="card" style="margin-bottom:24px">
+      <div class="card-header">
+        <span class="card-title">📜 审核历史记录</span>
+        <span style="color:var(--gray-400);font-size:.85rem">${history.length} 条记录</span>
+      </div>
+      <div style="max-height:300px;overflow-y:auto">
+        ${history.map(record => `
+          <div style="padding:12px 16px;border-bottom:1px solid var(--gray-100);display:flex;align-items:flex-start;gap:12px">
+            <div style="width:12px;height:12px;border-radius:50%;margin-top:6px;flex-shrink:0;background:${record.approved ? 'var(--success)' : 'var(--danger)'}"></div>
+            <div style="flex:1">
+              <div style="display:flex;align-items:center;gap:8px;margin-bottom:4px">
+                <span class="badge ${record.approved ? 'badge-success' : 'badge-danger'}">
+                  ${record.approved ? '✓ 通过' : '✗ 拒绝'}
+                </span>
+                <span class="badge badge-info">${REVIEW_LEVEL_LABELS[record.review_level] || record.review_level}</span>
+                <span style="font-weight:500">${record.reviewer}</span>
+              </div>
+              ${record.data_item_id ? `<div style="font-size:.85rem;color:var(--gray-600);margin-bottom:4px">数据项 #${record.data_item_id}</div>` : ''}
+              ${record.reject_reason ? `<div style="font-size:.85rem;color:var(--danger);margin-bottom:4px">原因: ${escHtml(record.reject_reason)}</div>` : ''}
+              ${record.error_types && record.error_types.length > 0 ? `
+                <div style="font-size:.8rem;color:var(--gray-500);margin-bottom:4px">
+                  错误类型: ${record.error_types.map(t => ERROR_TYPE_LABELS[t] || t).join(', ')}
+                </div>
+              ` : ''}
+              ${record.review_comments ? `<div style="font-size:.85rem;color:var(--gray-600)">备注: ${escHtml(record.review_comments)}</div>` : ''}
+              <div style="font-size:.75rem;color:var(--gray-400);margin-top:4px">
+                ${new Date(record.created_at).toLocaleString('zh-CN')}
+              </div>
+            </div>
+          </div>
+        `).join('')}
+      </div>
+    </div>
+  `;
+}
+
+function renderHeatmapSection(dataset) {
+  if (!dataset || !dataset.required_review_levels || dataset.required_review_levels.length < 2) {
+    return '';
+  }
+
+  const levels = dataset.required_review_levels;
+
+  return `
+    <div class="card" style="margin-bottom:24px">
+      <div class="card-header">
+        <span class="card-title">🔥 标注一致性热力图</span>
+      </div>
+      <div style="padding:16px">
+        <div style="font-size:.85rem;color:var(--gray-500);margin-bottom:16px">
+          显示不同审核级别之间的标注一致性分布（示例数据，实际数据需要每条数据的详细对比）
+        </div>
+        <div style="width:100%;overflow-x:auto">
+          <table style="width:100%;border-collapse:collapse">
+            <thead>
+              <tr>
+                <th style="padding:8px;text-align:center;border:1px solid var(--gray-200);background:var(--gray-50)">
+                </th>
+                ${levels.map(level => `
+                  <th style="padding:8px;text-align:center;border:1px solid var(--gray-200);background:var(--gray-50)">
+                    ${REVIEW_LEVEL_LABELS[level] || level}
+                  </th>
+                `).join('')}
+              </tr>
+            </thead>
+            <tbody>
+              ${levels.map((level1, i) => `
+                <tr>
+                  <td style="padding:8px;text-align:center;border:1px solid var(--gray-200);background:var(--gray-50);font-weight:500">
+                    ${REVIEW_LEVEL_LABELS[level1] || level1}
+                  </td>
+                  ${levels.map((level2, j) => {
+                    const isSame = i === j;
+                    let bgColor = 'var(--gray-50)';
+                    let textColor = 'var(--gray-400)';
+                    let value = '-';
+                    
+                    if (!isSame) {
+                      value = 'N/A';
+                      bgColor = 'var(--gray-100)';
+                    }
+                    
+                    return `
+                      <td style="padding:16px;text-align:center;border:1px solid var(--gray-200);background:${bgColor};color:${textColor}">
+                        ${isSame ? '<span style="font-weight:600">100%</span>' : value}
+                      </td>
+                    `;
+                  }).join('')}
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+        </div>
+        <div style="display:flex;align-items:center;gap:16px;margin-top:16px;font-size:.8rem">
+          <div style="display:flex;align-items:center;gap:4px">
+            <div style="width:20px;height:20px;background:var(--success);border-radius:2px;opacity:0.3"></div>
+            <span>低一致性</span>
+          </div>
+          <div style="display:flex;align-items:center;gap:4px">
+            <div style="width:20px;height:20px;background:var(--success);border-radius:2px;opacity:0.6"></div>
+            <span>中一致性</span>
+          </div>
+          <div style="display:flex;align-items:center;gap:4px">
+            <div style="width:20px;height:20px;background:var(--success);border-radius:2px;opacity:1"></div>
+            <span>高一致性</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+function renderErrorTypeChart(errorStats) {
+  const canvas = document.getElementById('error-type-chart');
+  if (!canvas) return;
+
+  if (_analyticsCharts.errorType) {
+    _analyticsCharts.errorType.destroy();
+  }
+
+  if (!errorStats || !errorStats.error_stats) {
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#9ca3af';
+    ctx.font = '14px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('暂无错误类型统计数据', canvas.width / 2, canvas.height / 2);
+    return;
+  }
+
+  const stats = errorStats.error_stats;
+  const labels = [];
+  const data = [];
+  const colors = [];
+  
+  const colorPalette = [
+    '#ef4444', '#f97316', '#eab308', '#22c55e', 
+    '#14b8a6', '#3b82f6', '#8b5cf6', '#ec4899'
+  ];
+
+  Object.entries(stats).forEach(([key, value], index) => {
+    if (value.count > 0) {
+      labels.push(value.label || ERROR_TYPE_LABELS[key] || key);
+      data.push(value.count);
+      colors.push(colorPalette[index % colorPalette.length]);
+    }
+  });
+
+  if (labels.length === 0) {
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#9ca3af';
+    ctx.font = '14px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('暂无错误类型统计数据', canvas.width / 2, canvas.height / 2);
+    return;
+  }
+
+  const ctx = canvas.getContext('2d');
+  _analyticsCharts.errorType = new Chart(ctx, {
+    type: 'pie',
+    data: {
+      labels: labels,
+      datasets: [{
+        data: data,
+        backgroundColor: colors,
+        borderWidth: 2,
+        borderColor: '#ffffff'
+      }]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: {
+        legend: {
+          position: 'bottom',
+          labels: {
+            font: { size: 11 },
+            padding: 12
+          }
+        },
+        tooltip: {
+          callbacks: {
+            label: function(context) {
+              const total = context.dataset.data.reduce((a, b) => a + b, 0);
+              const percentage = Math.round((context.raw / total) * 100);
+              return `${context.label}: ${context.raw} (${percentage}%)`;
+            }
+          }
+        }
+      }
+    }
+  });
+}
+
+function renderConsistencyChart(consistencyStats) {
+  const canvas = document.getElementById('consistency-chart');
+  if (!canvas) return;
+
+  if (_analyticsCharts.consistency) {
+    _analyticsCharts.consistency.destroy();
+  }
+
+  if (!consistencyStats || !consistencyStats.consistency_matrix) {
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#9ca3af';
+    ctx.font = '14px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('需要至少2级审核才能显示一致性分析', canvas.width / 2, canvas.height / 2);
+    return;
+  }
+
+  const matrix = consistencyStats.consistency_matrix;
+  const entries = Object.entries(matrix);
+
+  if (entries.length === 0) {
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#9ca3af';
+    ctx.font = '14px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('需要至少2级审核才能显示一致性分析', canvas.width / 2, canvas.height / 2);
+    return;
+  }
+
+  const labels = [];
+  const consistencyData = [];
+  const mismatchData = [];
+
+  entries.forEach(([key, value]) => {
+    const [level1, level2] = key.split('_vs_');
+    const label1 = REVIEW_LEVEL_LABELS[level1] || level1;
+    const label2 = REVIEW_LEVEL_LABELS[level2] || level2;
+    labels.push(`${label1} vs ${label2}`);
+    consistencyData.push(value.consistency_rate);
+    mismatchData.push(100 - value.consistency_rate);
+  });
+
+  const ctx = canvas.getContext('2d');
+  _analyticsCharts.consistency = new Chart(ctx, {
+    type: 'bar',
+    data: {
+      labels: labels,
+      datasets: [
+        {
+          label: '一致 (%)',
+          data: consistencyData,
+          backgroundColor: '#22c55e',
+          borderWidth: 0
+        },
+        {
+          label: '不一致 (%)',
+          data: mismatchData,
+          backgroundColor: '#ef4444',
+          borderWidth: 0
+        }
+      ]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      scales: {
+        x: {
+          stacked: true,
+          ticks: { font: { size: 11 } }
+        },
+        y: {
+          stacked: true,
+          beginAtZero: true,
+          max: 100,
+          ticks: { 
+            font: { size: 11 },
+            callback: function(value) {
+              return value + '%';
+            }
+          }
+        }
+      },
+      plugins: {
+        legend: {
+          position: 'bottom',
+          labels: {
+            font: { size: 11 },
+            padding: 12
+          }
+        },
+        tooltip: {
+          callbacks: {
+            label: function(context) {
+              return `${context.dataset.label}: ${context.raw.toFixed(1)}%`;
+            }
+          }
+        }
+      }
+    }
+  });
+}

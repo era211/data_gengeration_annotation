@@ -135,6 +135,51 @@ class ReviewMode(str, enum.Enum):
     item_by_item = "item_by_item"
 
 
+class ReviewLevel(str, enum.Enum):
+    first_review = "first_review"
+    second_review = "second_review"
+    final_review = "final_review"
+
+
+class ErrorType(str, enum.Enum):
+    missing_annotation = "missing_annotation"
+    incorrect_label = "incorrect_label"
+    incomplete_annotation = "incomplete_annotation"
+    inconsistent_annotation = "inconsistent_annotation"
+    boundary_error = "boundary_error"
+    classification_error = "classification_error"
+    other_error = "other_error"
+
+
+ERROR_TYPE_LABELS = {
+    "missing_annotation": "标注缺失",
+    "incorrect_label": "标签错误",
+    "incomplete_annotation": "标注不完整",
+    "inconsistent_annotation": "标注不一致",
+    "boundary_error": "边界错误",
+    "classification_error": "分类错误",
+    "other_error": "其他错误"
+}
+
+
+class ReviewRecord(Base):
+    __tablename__ = "review_records"
+
+    id = Column(Integer, primary_key=True, index=True)
+    dataset_id = Column(Integer, ForeignKey("datasets.id"), nullable=False)
+    data_item_id = Column(Integer, ForeignKey("data_items.id"), nullable=True)
+    review_level = Column(SAEnum(ReviewLevel), nullable=False)
+    reviewer = Column(String(100), nullable=False)
+    approved = Column(Boolean, nullable=False)
+    reject_reason = Column(Text, nullable=True)
+    error_types = Column(JSON, nullable=True)
+    review_comments = Column(Text, nullable=True)
+    created_at = Column(DateTime, default=lambda: datetime.utcnow())
+
+    dataset = relationship("Dataset", backref="review_records")
+    data_item = relationship("DataItem", backref="review_records")
+
+
 class UserRole(str, enum.Enum):
     annotator = "annotator"
     reviewer = "reviewer"
@@ -184,6 +229,19 @@ class Dataset(Base):
     reviewed_count = Column(Integer, default=0)
     approved_count = Column(Integer, default=0)
     rejected_count = Column(Integer, default=0)
+    
+    current_review_level = Column(SAEnum(ReviewLevel), default=ReviewLevel.first_review)
+    required_review_levels = Column(JSON, default=lambda: ["first_review", "second_review"])
+    first_review_completed = Column(Boolean, default=False)
+    second_review_completed = Column(Boolean, default=False)
+    final_review_completed = Column(Boolean, default=False)
+    first_reviewer = Column(String(100), nullable=True)
+    second_reviewer = Column(String(100), nullable=True)
+    final_reviewer = Column(String(100), nullable=True)
+    first_reviewed_at = Column(DateTime, nullable=True)
+    second_reviewed_at = Column(DateTime, nullable=True)
+    final_reviewed_at = Column(DateTime, nullable=True)
+    
     created_at = Column(DateTime, default=lambda: datetime.utcnow())
     updated_at = Column(DateTime, default=lambda: datetime.utcnow(), onupdate=lambda: datetime.utcnow())
 
@@ -203,6 +261,22 @@ class DataItem(Base):
     reviewer = Column(String(100), nullable=True)
     reviewed_at = Column(DateTime, nullable=True)
     review_comment = Column(Text, nullable=True)
+    
+    current_review_level = Column(SAEnum(ReviewLevel), default=ReviewLevel.first_review)
+    first_review_status = Column(SAEnum(AnnotationStatus), nullable=True)
+    second_review_status = Column(SAEnum(AnnotationStatus), nullable=True)
+    final_review_status = Column(SAEnum(AnnotationStatus), nullable=True)
+    first_reviewer = Column(String(100), nullable=True)
+    second_reviewer = Column(String(100), nullable=True)
+    final_reviewer = Column(String(100), nullable=True)
+    first_review_comment = Column(Text, nullable=True)
+    second_review_comment = Column(Text, nullable=True)
+    final_review_comment = Column(Text, nullable=True)
+    first_reviewed_at = Column(DateTime, nullable=True)
+    second_reviewed_at = Column(DateTime, nullable=True)
+    final_reviewed_at = Column(DateTime, nullable=True)
+    error_types = Column(JSON, nullable=True)
+    
     created_at = Column(DateTime, default=lambda: datetime.utcnow())
     updated_at = Column(DateTime, default=lambda: datetime.utcnow(), onupdate=lambda: datetime.utcnow())
 
