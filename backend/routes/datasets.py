@@ -13,6 +13,14 @@ from backend.routes.auth import get_current_annotator, get_current_reviewer, get
 router = APIRouter(prefix="/api/datasets", tags=["datasets"])
 
 
+def _get_enum_value(enum_value, default):
+    if enum_value is None:
+        return default
+    if hasattr(enum_value, 'value'):
+        return enum_value.value
+    return str(enum_value)
+
+
 class ReviewModeUpdate(BaseModel):
     review_mode: str
 
@@ -38,13 +46,6 @@ def _dataset_out(ds: Dataset, db: Session) -> dict:
         DataItem.dataset_id == ds.id,
         DataItem.status == AnnotationStatus.annotated
     ).scalar() or 0
-    
-    def _get_enum_value(enum_value, default):
-        if enum_value is None:
-            return default
-        if hasattr(enum_value, 'value'):
-            return enum_value.value
-        return str(enum_value)
     
     out = DatasetOut.model_validate(ds)
     return {
@@ -528,8 +529,8 @@ def get_review_stats(
     return {
         "dataset_id": dataset_id,
         "dataset_name": ds.name,
-        "status": ds.status.value if ds.status else "draft",
-        "review_mode": ds.review_mode.value if ds.review_mode else "quick",
+        "status": _get_enum_value(ds.status, "draft"),
+        "review_mode": _get_enum_value(ds.review_mode, "quick"),
         "review_completed": ds.review_completed,
         "total_items": total_items,
         "reviewed_count": ds.reviewed_count,
