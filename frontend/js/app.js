@@ -1311,7 +1311,7 @@ async function renderReviewDatasetPage(hash) {
 
   const currentReviewLevel = dataset.current_review_level || 'first_review';
   const requiredReviewLevels = dataset.required_review_levels || ['first_review', 'second_review'];
-  const hasMultiLevelReview = requiredReviewLevels && requiredReviewLevels.length > 0;
+  const hasMultiLevelReview = requiredReviewLevels && requiredReviewLevels.length > 1;
 
   main.innerHTML = `
     <div class="breadcrumb">
@@ -1330,7 +1330,7 @@ async function renderReviewDatasetPage(hash) {
         </p>
       </div>
       <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-        <span class="badge ${DATASET_STATUS_BADGE[dataset.status]}">${DATASET_STATUS_LABELS[dataset.status]}</span>
+        <span class="badge ${DATASET_STATUS_BADGE[dataset.status] || 'badge-secondary'}">${DATASET_STATUS_LABELS[dataset.status] || dataset.status || '未知'}</span>
         <span class="badge ${isQuickMode ? 'badge-info' : 'badge-warning'}">${getReviewModeLabel(reviewMode)}</span>
         ${hasMultiLevelReview ? `<span class="badge badge-primary">${getReviewLevelLabel(currentReviewLevel)}</span>` : ''}
       </div>
@@ -5175,7 +5175,7 @@ function renderDatasetOverviewStats(dataset) {
         <div class="stat-label">待审核</div>
       </div>
     </div>
-    ${dataset.required_review_levels && dataset.required_review_levels.length > 0 ? `
+    ${dataset.required_review_levels && dataset.required_review_levels.length > 1 ? `
     <div class="card" style="margin-bottom:24px;padding:16px">
       <div style="font-weight:600;margin-bottom:12px">📋 多级审核进度</div>
       <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
