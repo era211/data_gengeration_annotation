@@ -17,6 +17,162 @@ const API = {
   delete: (url) => API.request('DELETE', url),
 };
 
+/* ===== Auth State ===== */
+const _authState = {
+  currentUser: null,
+  isAuthenticated: false,
+  initialized: false,
+};
+
+window.getAuthState = function() {
+  return { ..._authState };
+};
+
+window.isAnnotator = function() {
+  if (!_authState.isAuthenticated) return false;
+  const role = _authState.currentUser?.role;
+  return role === 'annotator' || role === 'admin';
+};
+
+window.isReviewer = function() {
+  if (!_authState.isAuthenticated) return false;
+  const role = _authState.currentUser?.role;
+  return role === 'reviewer' || role === 'first_reviewer' || role === 'second_reviewer' || role === 'admin';
+};
+
+window.isFirstReviewer = function() {
+  if (!_authState.isAuthenticated) return false;
+  const role = _authState.currentUser?.role;
+  return role === 'first_reviewer' || role === 'reviewer' || role === 'admin';
+};
+
+window.isSecondReviewer = function() {
+  if (!_authState.isAuthenticated) return false;
+  const role = _authState.currentUser?.role;
+  return role === 'second_reviewer' || role === 'reviewer' || role === 'admin';
+};
+
+window.isAdmin = function() {
+  if (!_authState.isAuthenticated) return false;
+  return _authState.currentUser?.role === 'admin';
+};
+
+const ROLE_LABELS = {
+  annotator: '标注员',
+  reviewer: '通用审核员',
+  first_reviewer: '初审员',
+  second_reviewer: '复审员',
+  admin: '管理员'
+};
+
+const ROLE_BADGE = {
+  admin: 'badge-danger',
+  annotator: 'badge-primary',
+  reviewer: 'badge-warning',
+  first_reviewer: 'badge-info',
+  second_reviewer: 'badge-info'
+};
+
+async function checkAuth() {
+  try {
+    const user = await API.get('/api/auth/me');
+    _authState.currentUser = user;
+    _authState.isAuthenticated = true;
+    _authState.initialized = true;
+    updateHeaderWithUserInfo();
+    return true;
+  } catch (e) {
+    _authState.currentUser = null;
+    _authState.isAuthenticated = false;
+    _authState.initialized = true;
+    return false;
+  }
+}
+
+function updateHeaderWithUserInfo() {
+  const header = document.querySelector('.header');
+  if (!header) return;
+  
+  const reviewNavLink = document.getElementById('review-nav-link');
+  if (reviewNavLink) {
+    if (_authState.isAuthenticated && (window.isReviewer() || window.isAdmin())) {
+      reviewNavLink.style.display = 'inline-block';
+    } else {
+      reviewNavLink.style.display = 'none';
+    }
+  }
+  
+  let userInfoEl = document.getElementById('user-info');
+  if (!userInfoEl) {
+    userInfoEl = document.createElement('div');
+    userInfoEl.id = 'user-info';
+    userInfoEl.style.cssText = 'margin-left:auto;display:flex;align-items:center;gap:12px';
+    header.appendChild(userInfoEl);
+  }
+
+  if (_authState.isAuthenticated) {
+    const roleLabels = {
+      annotator: '标注员',
+      reviewer: '审核员',
+      admin: '管理员'
+    };
+    const roleBadgeColors = {
+      annotator: 'badge-primary',
+      reviewer: 'badge-warning',
+      admin: 'badge-success'
+    };
+    const role = _authState.currentUser.role;
+    userInfoEl.innerHTML = `
+      <span class="badge ${roleBadgeColors[role]}" style="font-size:.75rem">${roleLabels[role]}</span>
+      <span style="font-size:.9rem;font-weight:500">${_authState.currentUser.username}</span>
+      <button class="btn btn-sm btn-secondary" onclick="logout()">退出登录</button>
+    `;
+  } else {
+    userInfoEl.innerHTML = `
+      <span style="font-size:.8rem;color:var(--gray-400)">Dataset Annotation Platform v1.0</span>
+    `;
+  }
+}
+
+window.login = async function(username, password) {
+  const formData = new FormData();
+  formData.append('username', username);
+  formData.append('password', password);
+  
+  try {
+    const response = await fetch('/api/auth/login', {
+      method: 'POST',
+      body: formData
+    });
+    
+    if (!response.ok) {
+      const err = await response.json().catch(() => ({ detail: '登录失败' }));
+      throw new Error(err.detail || 'Login failed');
+    }
+    
+    const result = await response.json();
+    _authState.currentUser = result.user;
+    _authState.isAuthenticated = true;
+    updateHeaderWithUserInfo();
+    return result;
+  } catch (e) {
+    throw e;
+  }
+};
+
+window.logout = async function() {
+  try {
+    await API.post('/api/auth/logout');
+  } catch (e) {
+    console.error('Logout error:', e);
+  }
+  
+  _authState.currentUser = null;
+  _authState.isAuthenticated = false;
+  updateHeaderWithUserInfo();
+  navigate('#/login');
+};
+
 /* ===== Toast ===== */
 function toast(msg, type = 'info') {
   const icons = { success: '✅', error: '❌', info: 'ℹ️' };
@@ -34,28 +190,307 @@ function toast(msg, type = 'info') {
 
 /* ===== Router ===== */
 const routes = {};
+const PUBLIC_ROUTES = ['#/login', '#/register', '#/'];
+
 function register(hash, fn) { routes[hash] = fn; }
 function navigate(hash) { window.location.hash = hash; }
 
-window.addEventListener('hashchange', render);
-window.addEventListener('load', render);
+window.addEventListener('hashchange', renderWithAuth);
+window.addEventListener('load', async () => {
+  await checkAuth();
+  renderWithAuth();
+});
 
-function render() {
+function updateNavigationVisibility() {
+  const isAnnotator = window.isAnnotator();
+  const isReviewer = window.isReviewer();
+  const isAdmin = window.isAdmin();
+  
+  const reviewNavLink = document.getElementById('review-nav-link');
+  const analyticsNavLink = document.getElementById('analytics-nav-link');
+  const projectsNavLink = document.querySelector('.header-nav a[href="#/projects"]');
+  const usersNavLink = document.getElementById('users-nav-link');
+  const helpNavLink = document.getElementById('help-nav-link');
+  
+  if (reviewNavLink) {
+    if (isAnnotator) {
+      reviewNavLink.style.display = 'none';
+    } else {
+      reviewNavLink.style.display = '';
+    }
+  }
+  
+  if (analyticsNavLink) {
+    if (isAnnotator) {
+      analyticsNavLink.style.display = 'none';
+    } else {
+      analyticsNavLink.style.display = '';
+    }
+  }
+  
+  if (projectsNavLink) {
+    if (isReviewer && !isAdmin) {
+      projectsNavLink.style.display = 'none';
+    } else {
+      projectsNavLink.style.display = '';
+    }
+  }
+  
+  if (usersNavLink) {
+    if (isAdmin) {
+      usersNavLink.style.display = '';
+    } else {
+      usersNavLink.style.display = 'none';
+    }
+  }
+  
+  if (helpNavLink) {
+    helpNavLink.style.display = '';
+  }
+}
+
+function getRoleBasedRedirect() {
+  const isAnnotator = window.isAnnotator();
+  const isReviewer = window.isReviewer();
+  const isAdmin = window.isAdmin();
+  
+  if (isReviewer && !isAdmin) {
+    return '#/review';
+  }
+  return '#/projects';
+}
+
+function isPageAccessible(hash) {
+  const isAnnotator = window.isAnnotator();
+  const isReviewer = window.isReviewer();
+  const isAdmin = window.isAdmin();
+  
+  const annotatorPages = ['#/', '#/projects', '#/project', '#/dataset', '#/annotate', '#/help'];
+  const reviewerPages = ['#/', '#/review', '#/review-dataset', '#/analytics', '#/analytics-dataset', '#/help'];
+  const adminPages = ['#/', '#/projects', '#/project', '#/dataset', '#/annotate', '#/review', '#/review-dataset', '#/analytics', '#/analytics-dataset', '#/users', '#/help'];
+  
+  if (isAdmin) {
+    return true;
+  }
+  
+  if (isReviewer) {
+    return reviewerPages.some(p => hash === p || hash.startsWith(p + '/'));
+  }
+  
+  if (isAnnotator) {
+    return annotatorPages.some(p => hash === p || hash.startsWith(p + '/'));
+  }
+  
+  return false;
+}
+
+async function renderWithAuth() {
   const hash = window.location.hash || '#/';
   const main = document.getElementById('main-content');
 
-  // Update active nav
   document.querySelectorAll('.header-nav a').forEach(a => {
     a.classList.toggle('active', hash.startsWith(a.getAttribute('href')));
   });
 
-  // Match route
+  if (hash === '#/login') {
+    if (_authState.isAuthenticated) {
+      navigate(getRoleBasedRedirect());
+      return;
+    }
+    renderLoginPage(main);
+    return;
+  }
+
+  if (hash === '#/register') {
+    if (_authState.isAuthenticated) {
+      navigate(getRoleBasedRedirect());
+      return;
+    }
+    renderRegisterPage(main);
+    return;
+  }
+
+  if (!_authState.isAuthenticated) {
+    navigate('#/login');
+    return;
+  }
+
+  updateNavigationVisibility();
+
+  if (!isPageAccessible(hash)) {
+    navigate(getRoleBasedRedirect());
+    return;
+  }
+
+  if (hash === '#' || hash === '#/') {
+    navigate(getRoleBasedRedirect());
+    return;
+  }
+
   const matched = Object.keys(routes).find(r => hash === r || hash.startsWith(r + '/'));
   if (matched) {
     routes[matched](hash);
   } else {
     main.innerHTML = '<div class="empty-state"><p>页面未找到</p></div>';
   }
+}
+
+function renderRegisterPage(main) {
+  main.innerHTML = `
+    <div style="display:flex;align-items:center;justify-content:center;min-height:60vh">
+      <div class="card" style="width:450px;max-width:90vw;padding:24px">
+        <div style="text-align:center;margin-bottom:24px">
+          <div style="font-size:1.5rem;font-weight:700;margin-bottom:8px">📝 用户注册</div>
+          <div style="font-size:.9rem;color:var(--gray-500)">创建新账号以使用系统</div>
+        </div>
+        <form id="register-form">
+          <div class="form-group">
+            <label>用户名 *</label>
+            <input type="text" id="reg-username" placeholder="请输入用户名（至少3个字符）" class="form-input" autofocus>
+          </div>
+          <div class="form-group">
+            <label>密码 *</label>
+            <input type="password" id="reg-password" placeholder="请输入密码（至少4个字符）" class="form-input">
+          </div>
+          <div class="form-group">
+            <label>确认密码 *</label>
+            <input type="password" id="reg-confirm" placeholder="请再次输入密码" class="form-input">
+          </div>
+          <div class="form-group">
+            <label>角色 *</label>
+            <select id="reg-role" class="form-input">
+              <option value="annotator">标注员</option>
+              <option value="first_reviewer">初审员</option>
+              <option value="second_reviewer">复审员</option>
+              <option value="reviewer">通用审核员（可进行所有阶段审核）</option>
+              <option value="admin">管理员</option>
+            </select>
+            <div style="font-size:.8rem;color:var(--gray-500);margin-top:4px">
+              <strong>标注员:</strong> 进行数据标注和提交审核<br>
+              <strong>初审员:</strong> 仅能进行第一阶段审核（初审）<br>
+              <strong>复审员:</strong> 仅能进行第二阶段审核（复审）<br>
+              <strong>通用审核员:</strong> 可进行所有阶段的审核<br>
+              <strong>管理员:</strong> 全部权限（包括用户管理）
+            </div>
+          </div>
+          <button type="submit" class="btn btn-primary" style="width:100%;margin-top:8px">注 册</button>
+        </form>
+        <div style="margin-top:16px;text-align:center">
+          <span style="color:var(--gray-500)">已有账号？</span>
+          <a href="#/login" style="color:var(--primary);text-decoration:none;font-weight:600">立即登录</a>
+        </div>
+      </div>
+    </div>
+  `;
+
+  const form = document.getElementById('register-form');
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const username = document.getElementById('reg-username').value.trim();
+    const password = document.getElementById('reg-password').value;
+    const confirm = document.getElementById('reg-confirm').value;
+    const role = document.getElementById('reg-role').value;
+    
+    if (!username || !password || !confirm) {
+      toast('请填写所有必填项', 'warning');
+      return;
+    }
+    
+    if (username.length < 3) {
+      toast('用户名至少需要3个字符', 'warning');
+      return;
+    }
+    
+    if (password.length < 4) {
+      toast('密码至少需要4个字符', 'warning');
+      return;
+    }
+    
+    if (password !== confirm) {
+      toast('两次密码输入不一致', 'warning');
+      return;
+    }
+
+    try {
+      const response = await fetch('/api/auth/register', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          username,
+          password,
+          confirmPassword: confirm,
+          role
+        })
+      });
+      
+      const data = await response.json();
+      
+      if (!response.ok) {
+        throw new Error(data.detail || '注册失败');
+      }
+      
+      toast(data.message || '注册成功！请登录', 'success');
+      navigate('#/login');
+    } catch (e) {
+      toast(e.message || '注册失败', 'error');
+    }
+  });
+}
+
+function renderLoginPage(main) {
+  main.innerHTML = `
+    <div style="display:flex;align-items:center;justify-content:center;min-height:60vh">
+      <div class="card" style="width:400px;max-width:90vw;padding:24px">
+        <div style="text-align:center;margin-bottom:24px">
+          <div style="font-size:1.5rem;font-weight:700;margin-bottom:8px">🔐 登录系统</div>
+          <div style="font-size:.9rem;color:var(--gray-500)">数据集生成与标注系统</div>
+        </div>
+        <form id="login-form">
+          <div class="form-group">
+            <label>用户名</label>
+            <input type="text" id="login-username" placeholder="请输入用户名" class="form-input" autofocus>
+          </div>
+          <div class="form-group">
+            <label>密码</label>
+            <input type="password" id="login-password" placeholder="请输入密码" class="form-input">
+          </div>
+          <button type="submit" class="btn btn-primary" style="width:100%;margin-top:8px">登 录</button>
+        </form>
+        <div style="margin-top:16px;text-align:center">
+          <span style="color:var(--gray-500)">没有账号？</span>
+          <a href="#/register" style="color:var(--primary);text-decoration:none;font-weight:600">立即注册</a>
+        </div>
+        <div style="margin-top:16px;padding:12px;background:var(--gray-50);border-radius:6px">
+          <div style="font-size:.85rem;font-weight:600;margin-bottom:8px">测试账号:</div>
+          <div style="font-size:.8rem;color:var(--gray-600);line-height:1.6">
+            <div><strong>管理员:</strong> admin / admin123</div>
+            <div><strong>标注员:</strong> annotator / annotator123</div>
+            <div><strong>审核员:</strong> reviewer / reviewer123</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  `;
+
+  const form = document.getElementById('login-form');
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const username = document.getElementById('login-username').value.trim();
+    const password = document.getElementById('login-password').value;
+    
+    if (!username || !password) {
+      toast('请输入用户名和密码', 'warning');
+      return;
+    }
+
+    try {
+      await window.login(username, password);
+      toast('登录成功', 'success');
+      navigate('#/projects');
+    } catch (e) {
+      toast(e.message || '登录失败', 'error');
+    }
+  });
 }
 
 /* ===== Chips Input Component ===== */
@@ -119,6 +554,7 @@ const TASK_LABELS = {
   text_generation: '文本生成',
   qa: '问答',
   instruction_tuning: '指令微调',
+  event_annotation: '事件属性标注',
 };
 
 const TASK_COLORS = {
@@ -127,11 +563,13 @@ const TASK_COLORS = {
   text_generation: 'badge-success',
   qa: 'badge-danger',
   instruction_tuning: 'badge-gray',
+  event_annotation: 'badge-info',
 };
 
 const STATUS_LABELS = {
   pending: '待标注',
   annotated: '已标注',
+  submitted: '已提交审核',
   reviewed: '已审核',
   rejected: '已拒绝',
 };
@@ -139,8 +577,1522 @@ const STATUS_LABELS = {
 const STATUS_BADGE = {
   pending: 'badge-gray',
   annotated: 'badge-primary',
+  submitted: 'badge-warning',
   reviewed: 'badge-success',
   rejected: 'badge-danger',
+};
+
+const DATASET_STATUS_LABELS = {
+  draft: '草稿',
+  submitted: '已提交审核',
+  reviewed: '已审核通过',
+  rejected: '已退回',
+};
+
+const DATASET_STATUS_BADGE = {
+  draft: 'badge-info',
+  submitted: 'badge-warning',
+  reviewed: 'badge-success',
+  rejected: 'badge-danger',
+};
+
+/* =====================================================================
+   PAGE: User Management (#/users)
+   ===================================================================== */
+register('#/users', renderUsersPage);
+
+async function renderUsersPage() {
+  const main = document.getElementById('main-content');
+  main.innerHTML = `<div class="spinner" style="margin:60px auto;display:block"></div>`;
+
+  const users = await API.get('/api/auth/users').catch(() => []);
+
+  main.innerHTML = `
+    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:24px">
+      <div>
+        <h1 style="font-size:1.5rem;font-weight:700">用户管理</h1>
+        <p style="color:var(--gray-500);font-size:.9rem;margin-top:4px">管理系统用户和角色权限</p>
+      </div>
+      <button class="btn btn-primary" onclick="showCreateUserModal()">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+        新建用户
+      </button>
+    </div>
+
+    ${users.length === 0 ? `
+      <div class="empty-state">
+        <svg width="64" height="64" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="12" cy="7" r="4"/><path d="M5 21v-2a7 7 0 0 1 14 0v2"/></svg>
+        <p>还没有用户</p>
+      </div>
+    ` : `
+      <div class="card">
+        <div class="card-header">
+          <span class="card-title">用户列表 (${users.length})</span>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>ID</th>
+                <th>用户名</th>
+                <th>角色</th>
+                <th>状态</th>
+                <th>创建时间</th>
+                <th>操作</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${users.map(u => `
+                <tr>
+                  <td>${u.id}</td>
+                  <td style="font-weight:500">${escHtml(u.username)}</td>
+                  <td><span class="badge ${ROLE_BADGE[u.role]}">${ROLE_LABELS[u.role]}</span></td>
+                  <td><span class="badge ${u.is_active ? 'badge-success' : 'badge-danger'}">${u.is_active ? '正常' : '禁用'}</span></td>
+                  <td style="color:var(--gray-500)">${fmtDate(u.created_at)}</td>
+                  <td>
+                    <button class="btn btn-sm btn-secondary" onclick="showEditUserModal(${u.id}, '${escHtml(u.username)}', '${u.role}')">编辑</button>
+                    <button class="btn btn-sm btn-danger-outline" onclick="deleteUser(${u.id}, '${escHtml(u.username)}')" ${u.username === 'admin' ? 'disabled' : ''}>删除</button>
+                  </td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    `}
+  `;
+}
+
+window.showCreateUserModal = function () {
+  openModal(`
+    <div class="modal-title">新建用户</div>
+    <div class="form-group">
+      <label>用户名 *</label>
+      <input type="text" id="cu-username" placeholder="请输入用户名（至少3个字符）">
+    </div>
+    <div class="form-group">
+      <label>密码 *</label>
+      <input type="password" id="cu-password" placeholder="请输入密码（至少4个字符）">
+    </div>
+    <div class="form-group">
+      <label>确认密码 *</label>
+      <input type="password" id="cu-confirm" placeholder="请再次输入密码">
+    </div>
+    <div class="form-group">
+      <label>角色 *</label>
+      <select id="cu-role">
+        <option value="annotator">标注员</option>
+        <option value="reviewer">审核员</option>
+        <option value="admin">管理员</option>
+      </select>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-secondary" onclick="closeModal()">取消</button>
+      <button class="btn btn-primary" onclick="doCreateUser()">创建</button>
+    </div>
+  `);
+};
+
+window.doCreateUser = async function () {
+  const username = document.getElementById('cu-username').value.trim();
+  const password = document.getElementById('cu-password').value;
+  const confirm = document.getElementById('cu-confirm').value;
+  const role = document.getElementById('cu-role').value;
+
+  if (!username || !password || !confirm) {
+    toast('请填写所有必填项', 'warning');
+    return;
+  }
+
+  if (username.length < 3) {
+    toast('用户名至少需要3个字符', 'warning');
+    return;
+  }
+
+  if (password.length < 4) {
+    toast('密码至少需要4个字符', 'warning');
+    return;
+  }
+
+  if (password !== confirm) {
+    toast('两次密码输入不一致', 'warning');
+    return;
+  }
+
+  try {
+    await API.post('/api/auth/users', {
+      username,
+      password,
+      confirmPassword: confirm,
+      role
+    });
+    closeModal();
+    toast('用户创建成功', 'success');
+    renderUsersPage();
+  } catch (e) {
+    toast(e.message || '创建失败', 'error');
+  }
+};
+
+window.showEditUserModal = function (id, username, role) {
+  openModal(`
+    <div class="modal-title">编辑用户 - ${escHtml(username)}</div>
+    <div class="form-group">
+      <label>新密码（留空则不修改）</label>
+      <input type="password" id="eu-password" placeholder="请输入新密码">
+    </div>
+    <div class="form-group">
+      <label>确认新密码</label>
+      <input type="password" id="eu-confirm" placeholder="请再次输入新密码">
+    </div>
+    <div class="form-group">
+      <label>角色</label>
+      <select id="eu-role">
+        <option value="annotator" ${role === 'annotator' ? 'selected' : ''}>标注员</option>
+        <option value="reviewer" ${role === 'reviewer' ? 'selected' : ''}>审核员</option>
+        <option value="admin" ${role === 'admin' ? 'selected' : ''}>管理员</option>
+      </select>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-secondary" onclick="closeModal()">取消</button>
+      <button class="btn btn-primary" onclick="doEditUser(${id})">保存</button>
+    </div>
+  `);
+};
+
+window.doEditUser = async function (id) {
+  const password = document.getElementById('eu-password').value;
+  const confirm = document.getElementById('eu-confirm').value;
+  const role = document.getElementById('eu-role').value;
+
+  if (password && password.length < 4) {
+    toast('密码至少需要4个字符', 'warning');
+    return;
+  }
+
+  if (password && password !== confirm) {
+    toast('两次密码输入不一致', 'warning');
+    return;
+  }
+
+  try {
+    const updateData = { role };
+    if (password) {
+      updateData.password = password;
+      updateData.confirmPassword = confirm;
+    }
+    await API.put(`/api/auth/users/${id}`, updateData);
+    closeModal();
+    toast('用户更新成功', 'success');
+    renderUsersPage();
+  } catch (e) {
+    toast(e.message || '更新失败', 'error');
+  }
+};
+
+window.deleteUser = async function (id, username) {
+  if (!confirm(`确定要删除用户 "${username}" 吗？此操作不可撤销。`)) {
+    return;
+  }
+
+  try {
+    await API.delete(`/api/auth/users/${id}`);
+    toast('用户删除成功', 'success');
+    renderUsersPage();
+  } catch (e) {
+    toast(e.message || '删除失败', 'error');
+  }
+};
+
+/* =====================================================================
+   PAGE: Help (#/help)
+   ===================================================================== */
+register('#/help', renderHelpPage);
+
+const TASK_GUIDES = {
+  text_classification: {
+    name: '文本分类标注',
+    description: '将文本按照预设的标签进行分类',
+    steps: [
+      { title: '阅读文本', content: '仔细阅读需要分类的文本内容，理解文本的含义。' },
+      { title: '选择标签', content: '根据文本内容，从预定义的标签列表中选择最合适的分类标签。点击标签按钮即可选择。' },
+      { title: '保存标注', content: '确认标签选择正确后，点击"保存标注"按钮保存标注结果。' },
+      { title: '提交审核', content: '所有数据标注完成后，可以点击"提交审核"按钮将整个数据集提交给审核员审核。' }
+    ],
+    tips: [
+      '如果文本内容不明确，可以与项目负责人沟通确认。',
+      '同一类型的文本应该保持一致的分类标准。',
+      '如果没有合适的标签，请及时联系管理员添加新标签。'
+    ]
+  },
+  ner: {
+    name: '命名实体识别标注',
+    description: '标注文本中的实体及其类型',
+    steps: [
+      { title: '阅读文本', content: '仔细阅读文本内容，识别其中的实体。' },
+      { title: '选中文本', content: '用鼠标选中文本中需要标注的实体部分。' },
+      { title: '选择实体类型', content: '从弹出的标签列表中选择对应的实体类型。' },
+      { title: '保存标注', content: '所有实体标注完成后，点击"保存标注"按钮保存结果。' }
+    ],
+    tips: [
+      '实体应该是连续的文本片段。',
+      '同一实体在不同上下文中可能属于不同类型，需要根据具体语境判断。',
+      '注意标注实体的边界，不要包含多余的空格或标点符号。'
+    ]
+  },
+  qa: {
+    name: '问答标注',
+    description: '根据上下文回答问题',
+    steps: [
+      { title: '阅读上下文', content: '仔细阅读提供的上下文信息，理解背景知识。' },
+      { title: '理解问题', content: '明确需要回答的问题，确定问题的核心。' },
+      { title: '填写答案', content: '根据上下文内容，在答案框中填写准确的答案。' },
+      { title: '保存标注', content: '确认答案正确后，点击"保存标注"按钮。' }
+    ],
+    tips: [
+      '答案应该直接来自于上下文内容。',
+      '答案要简洁准确，不要添加额外信息。',
+      '如果上下文没有明确答案，请联系项目负责人。'
+    ]
+  },
+  instruction_tuning: {
+    name: '指令微调标注',
+    description: '根据指令生成期望的模型输出',
+    steps: [
+      { title: '理解指令', content: '仔细阅读需要执行的指令，明确任务要求。' },
+      { title: '查看输入', content: '查看提供的输入内容（如果有）。' },
+      { title: '填写输出', content: '根据指令要求，填写期望的模型输出。' },
+      { title: '保存标注', content: '检查输出符合指令要求后，点击"保存标注"按钮。' }
+    ],
+    tips: [
+      '输出应该严格遵循指令的格式和内容要求。',
+      '确保输出的语言风格和质量符合预期。',
+      '对于生成类任务，输出应该自然流畅。'
+    ]
+  },
+  text_generation: {
+    name: '文本生成标注',
+    description: '根据提示词生成期望的文本',
+    steps: [
+      { title: '理解提示词', content: '仔细阅读生成提示词，理解生成要求。' },
+      { title: '填写生成内容', content: '根据提示词要求，填写期望的生成文本。' },
+      { title: '检查质量', content: '检查生成内容的质量，确保符合要求。' },
+      { title: '保存标注', content: '确认无误后，点击"保存标注"按钮。' }
+    ],
+    tips: [
+      '生成内容应该符合提示词的主题和风格要求。',
+      '注意文本的连贯性和逻辑性。',
+      '根据任务类型调整文本长度。'
+    ]
+  },
+  event_annotation: {
+    name: '事件属性标注',
+    description: '标注事件的各种属性信息',
+    steps: [
+      { title: '填写基本信息', content: '填写事件的标题、摘要等基本信息。' },
+      { title: '填写时间属性', content: '填写事件发生的时间信息（日期、时间、精度）。' },
+      { title: '填写地点属性', content: '填写事件发生的地点信息。' },
+      { title: '填写参与者', content: '填写事件的参与者信息。' },
+      { title: '选择事件类型', content: '选择事件的类型和严重程度。' },
+      { title: '填写其他属性', content: '填写因果关系、情感倾向等其他属性。' },
+      { title: '保存标注', content: '检查所有属性后，点击"保存标注"按钮。' }
+    ],
+    tips: [
+      '根据文本中的实际信息填写，不要猜测。',
+      '不确定的信息可以留空。',
+      '事件类型选择要符合项目定义的分类标准。'
+    ]
+  }
+};
+
+const GENERAL_HELP = {
+  user_roles: {
+    title: '用户角色说明',
+    content: `
+      <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:16px">
+        <div class="card" style="margin:0">
+          <div style="font-weight:600;color:var(--primary);margin-bottom:8px">📝 标注员</div>
+          <div style="font-size:.85rem;color:var(--gray-600);line-height:1.6">
+            <strong>职责：</strong>进行数据标注和提交审核<br>
+            <strong>权限：</strong><br>
+            • 查看和管理自己的项目<br>
+            • 进行数据标注<br>
+            • 提交数据集审核<br>
+            • 查看标注历史
+          </div>
+        </div>
+        <div class="card" style="margin:0">
+          <div style="font-weight:600;color:var(--warning);margin-bottom:8px">🔍 审核员</div>
+          <div style="font-size:.85rem;color:var(--gray-600);line-height:1.6">
+            <strong>职责：</strong>审核已提交的数据<br>
+            <strong>权限：</strong><br>
+            • 查看待审核的数据集<br>
+            • 快速审核（整批通过/退回）<br>
+            • 逐条审核（逐条通过/拒绝）<br>
+            • 填写审核意见
+          </div>
+        </div>
+        <div class="card" style="margin:0">
+          <div style="font-weight:600;color:var(--danger);margin-bottom:8px">👑 管理员</div>
+          <div style="font-size:.85rem;color:var(--gray-600);line-height:1.6">
+            <strong>职责：</strong>管理系统和用户<br>
+            <strong>权限：</strong><br>
+            • 创建和管理项目<br>
+            • 创建和管理用户<br>
+            • 配置系统参数<br>
+            • 查看所有统计信息
+          </div>
+        </div>
+      </div>
+    `
+  },
+  workflow: {
+    title: '工作流程说明',
+    content: `
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:16px">
+        <div style="flex:1;text-align:center;padding:16px;background:var(--primary-light);border-radius:8px">
+          <div style="font-size:2rem;margin-bottom:8px">📝</div>
+          <div style="font-weight:600;margin-bottom:4px">1. 标注员标注</div>
+          <div style="font-size:.85rem;color:var(--gray-600)">标注员完成数据标注</div>
+        </div>
+        <div style="font-size:1.5rem;color:var(--gray-400)">→</div>
+        <div style="flex:1;text-align:center;padding:16px;background:var(--warning-light);border-radius:8px">
+          <div style="font-size:2rem;margin-bottom:8px">📤</div>
+          <div style="font-weight:600;margin-bottom:4px">2. 提交审核</div>
+          <div style="font-size:.85rem;color:var(--gray-600)">标注完成后提交审核</div>
+        </div>
+        <div style="font-size:1.5rem;color:var(--gray-400)">→</div>
+        <div style="flex:1;text-align:center;padding:16px;background:var(--info-light);border-radius:8px">
+          <div style="font-size:2rem;margin-bottom:8px">🔍</div>
+          <div style="font-weight:600;margin-bottom:4px">3. 审核员审核</div>
+          <div style="font-size:.85rem;color:var(--gray-600)">审核员进行审核</div>
+        </div>
+        <div style="font-size:1.5rem;color:var(--gray-400)">→</div>
+        <div style="flex:1;text-align:center;padding:16px;background:var(--success-light);border-radius:8px">
+          <div style="font-size:2rem;margin-bottom:8px">✓</div>
+          <div style="font-weight:600;margin-bottom:4px">4. 审核完成</div>
+          <div style="font-size:.85rem;color:var(--gray-600)">通过/退回修改</div>
+        </div>
+      </div>
+    `
+  }
+};
+
+async function renderHelpPage() {
+  const main = document.getElementById('main-content');
+  main.innerHTML = `<div class="spinner" style="margin:60px auto;display:block"></div>`;
+
+  const projects = await API.get('/api/projects').catch(() => []);
+
+  main.innerHTML = `
+    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:24px">
+      <div>
+        <h1 style="font-size:1.5rem;font-weight:700">帮助中心</h1>
+        <p style="color:var(--gray-500);font-size:.9rem;margin-top:4px">系统使用说明和标注指南</p>
+      </div>
+    </div>
+
+    <div class="grid grid-2" style="margin-bottom:24px">
+      <div class="card">
+        <div class="card-header">
+          <span class="card-title">👥 ${GENERAL_HELP.user_roles.title}</span>
+        </div>
+        <div>
+          ${GENERAL_HELP.user_roles.content}
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-header">
+          <span class="card-title">🔄 ${GENERAL_HELP.workflow.title}</span>
+        </div>
+        <div>
+          ${GENERAL_HELP.workflow.content}
+        </div>
+      </div>
+    </div>
+
+    <div style="margin-bottom:16px">
+      <h2 style="font-size:1.2rem;font-weight:600;margin-bottom:16px">📋 标注指南</h2>
+      
+      ${projects.length === 0 ? `
+        <div class="card" style="padding:20px;text-align:center;color:var(--gray-500)">
+          还没有创建项目，无法查看具体的标注指南
+        </div>
+      ` : `
+        ${projects.map(p => {
+          const guide = TASK_GUIDES[p.task_type] || TASK_GUIDES.text_classification;
+          return `
+            <div class="card" style="margin-bottom:16px">
+              <div class="card-header" style="display:flex;align-items:center;justify-content:space-between">
+                <span class="card-title">${escHtml(p.name)}</span>
+                <span class="badge ${TASK_COLORS[p.task_type]}">${TASK_LABELS[p.task_type]}</span>
+              </div>
+              <div style="padding:16px">
+                <div style="margin-bottom:16px">
+                  <strong>任务描述：</strong>${guide.description}
+                </div>
+                
+                <div style="margin-bottom:16px">
+                  <h4 style="font-weight:600;margin-bottom:12px">标注步骤</h4>
+                  <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
+                    ${guide.steps.map((s, i) => `
+                      <div style="padding:12px;background:var(--gray-50);border-radius:6px">
+                        <div style="font-weight:600;color:var(--primary);margin-bottom:4px">${i + 1}. ${s.title}</div>
+                        <div style="font-size:.85rem;color:var(--gray-600)">${s.content}</div>
+                      </div>
+                    `).join('')}
+                  </div>
+                </div>
+                
+                <div>
+                  <h4 style="font-weight:600;margin-bottom:12px">💡 注意事项</h4>
+                  <ul style="margin:0;padding-left:20px">
+                    ${guide.tips.map(t => `<li style="font-size:.85rem;color:var(--gray-600);margin-bottom:4px">${t}</li>`).join('')}
+                  </ul>
+                </div>
+                
+                ${p.labels && p.labels.length > 0 ? `
+                  <div style="margin-top:16px;padding-top:16px;border-top:1px solid var(--gray-200)">
+                    <h4 style="font-weight:600;margin-bottom:12px">🏷 可用标签</h4>
+                    <div style="display:flex;flex-wrap:wrap;gap:8px">
+                      ${p.labels.map(l => `<span class="badge badge-primary">${escHtml(l)}</span>`).join('')}
+                    </div>
+                  </div>
+                ` : ''}
+              </div>
+            </div>
+          `;
+        }).join('')}
+      `}
+    </div>
+  `;
+}
+
+/* =====================================================================
+   PAGE: Review Center (#/review)
+   ===================================================================== */
+register('#/review', renderReviewCenterPage);
+
+async function renderReviewCenterPage() {
+  const main = document.getElementById('main-content');
+  main.innerHTML = `<div class="spinner" style="margin:60px auto;display:block"></div>`;
+
+  const [submittedDatasets, allDatasets] = await Promise.all([
+    API.get('/api/datasets/all?status=submitted').catch(() => []),
+    API.get('/api/datasets/all').catch(() => []),
+  ]);
+
+  const projects = await API.get('/api/projects').catch(() => []);
+  const projectsMap = {};
+  projects.forEach(p => { projectsMap[p.id] = p; });
+
+  main.innerHTML = `
+    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:24px">
+      <div>
+        <h1 style="font-size:1.5rem;font-weight:700">🔍 审核中心</h1>
+        <p style="color:var(--gray-500);font-size:.9rem;margin-top:4px">审核标注员提交的数据集</p>
+      </div>
+    </div>
+
+    ${renderReviewStats(allDatasets)}
+
+    <div class="card" style="margin-bottom:24px">
+      <div class="card-header">
+        <span class="card-title">📤 待审核的数据集</span>
+        <span class="badge badge-warning" style="font-size:.85rem">${submittedDatasets.length} 个待审核</span>
+      </div>
+      ${submittedDatasets.length === 0 ? `
+        <div class="empty-state" style="padding:40px">
+          <p>暂无待审核的数据集</p>
+        </div>
+      ` : `
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>数据集名称</th>
+                <th>所属项目</th>
+                <th>任务类型</th>
+                <th>数据条目</th>
+                <th>提交时间</th>
+                <th>操作</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${submittedDatasets.map(ds => {
+                const project = projectsMap[ds.project_id];
+                return `
+                  <tr>
+                    <td>
+                      <div style="display:flex;align-items:center;gap:8px">
+                        <span style="font-weight:500">${escHtml(ds.name)}</span>
+                        <span class="badge ${DATASET_STATUS_BADGE[ds.status]}">${DATASET_STATUS_LABELS[ds.status]}</span>
+                      </div>
+                      ${ds.description ? `<div style="font-size:.8rem;color:var(--gray-500);margin-top:4px">${escHtml(ds.description)}</div>` : ''}
+                    </td>
+                    <td>${project ? escHtml(project.name) : '-'}</td>
+                    <td><span class="badge ${project ? TASK_COLORS[project.task_type] : 'badge-gray'}">${project ? TASK_LABELS[project.task_type] : '-'}</span></td>
+                    <td>
+                      <div style="font-size:.9rem">
+                        <span style="color:var(--success)">${ds.annotated_count || 0} 已标注</span> / 
+                        <span>${ds.item_count || 0} 总数</span>
+                      </div>
+                      ${ds.pending_count > 0 ? `<div style="font-size:.8rem;color:var(--warning);margin-top:2px">⚠ 还有 ${ds.pending_count} 条未标注</div>` : ''}
+                    </td>
+                    <td style="color:var(--gray-500);font-size:.85rem">
+                      ${ds.submitted_at ? new Date(ds.submitted_at).toLocaleString('zh-CN') : '-'}
+                    </td>
+                    <td>
+                      <div style="display:flex;gap:6px">
+                        <button class="btn btn-sm btn-primary" onclick="navigate('#/review-dataset/${ds.id}')">📋 审核</button>
+                      </div>
+                    </td>
+                  </tr>
+                `;
+              }).join('')}
+            </tbody>
+          </table>
+        </div>
+      `}
+    </div>
+
+    ${renderReviewedDatasets(allDatasets, projectsMap)}
+  `;
+}
+
+function renderReviewStats(datasets) {
+  const submitted = datasets.filter(d => d.status === 'submitted').length;
+  const reviewed = datasets.filter(d => d.status === 'reviewed').length;
+  const rejected = datasets.filter(d => d.status === 'rejected').length;
+  const total = datasets.length;
+
+  return `
+    <div class="grid grid-4" style="margin-bottom:24px">
+      <div class="stat-box">
+        <div class="stat-num" style="color:var(--warning)">${submitted}</div>
+        <div class="stat-label">待审核</div>
+      </div>
+      <div class="stat-box">
+        <div class="stat-num" style="color:var(--success)">${reviewed}</div>
+        <div class="stat-label">已通过</div>
+      </div>
+      <div class="stat-box">
+        <div class="stat-num" style="color:var(--danger)">${rejected}</div>
+        <div class="stat-label">已退回</div>
+      </div>
+      <div class="stat-box">
+        <div class="stat-num">${total}</div>
+        <div class="stat-label">总数据集</div>
+      </div>
+    </div>
+  `;
+}
+
+function renderReviewedDatasets(datasets, projectsMap) {
+  const reviewedDatasets = datasets.filter(d => d.status === 'reviewed' || d.status === 'rejected');
+  if (reviewedDatasets.length === 0) return '';
+
+  return `
+    <div class="card">
+      <div class="card-header">
+        <span class="card-title">📋 已审核的数据集</span>
+        <span style="color:var(--gray-400);font-size:.85rem">${reviewedDatasets.length} 个已审核</span>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>数据集名称</th>
+              <th>所属项目</th>
+              <th>状态</th>
+              <th>审核人</th>
+              <th>审核时间</th>
+              <th>操作</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${reviewedDatasets.map(ds => {
+              const project = projectsMap[ds.project_id];
+              return `
+                <tr>
+                  <td style="font-weight:500">${escHtml(ds.name)}</td>
+                  <td>${project ? escHtml(project.name) : '-'}</td>
+                  <td><span class="badge ${DATASET_STATUS_BADGE[ds.status]}">${DATASET_STATUS_LABELS[ds.status]}</span></td>
+                  <td>${ds.reviewer ? escHtml(ds.reviewer) : '-'}</td>
+                  <td style="color:var(--gray-500);font-size:.85rem">
+                    ${ds.reviewed_at ? new Date(ds.reviewed_at).toLocaleString('zh-CN') : '-'}
+                  </td>
+                  <td>
+                    <button class="btn btn-sm btn-secondary" onclick="navigate('#/review-dataset/${ds.id}')">📋 查看</button>
+                  </td>
+                </tr>
+              `;
+            }).join('')}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  `;
+}
+
+const REVIEW_MODE_LABELS = {
+  quick: '快速审核',
+  item_by_item: '逐条审核'
+};
+
+const REVIEW_MODE_DESCRIPTIONS = {
+  quick: '对整个数据集快速通过/退回',
+  item_by_item: '需要逐条审核每条数据，最后统计结果'
+};
+
+const REVIEW_LEVEL_LABELS = {
+  first_review: '初审',
+  second_review: '复审',
+  final_review: '终审'
+};
+
+function getReviewModeLabel(mode) {
+  return REVIEW_MODE_LABELS[mode] || '快速审核';
+}
+
+function getReviewLevelLabel(level) {
+  return REVIEW_LEVEL_LABELS[level] || level;
+}
+
+/* =====================================================================
+   PAGE: Review Dataset Detail (#/review-dataset/:datasetId)
+   ===================================================================== */
+register('#/review-dataset', renderReviewDatasetPage);
+
+let _reviewState = {
+  datasetId: null,
+  dataset: null,
+  project: null,
+  items: [],
+  currentIndex: 0,
+  reviewStats: null,
+};
+
+async function renderReviewDatasetPage(hash) {
+  const datasetId = parseInt(hash.split('/')[2]);
+  const main = document.getElementById('main-content');
+  main.innerHTML = `<div class="spinner" style="margin:60px auto;display:block"></div>`;
+
+  const [dataset, reviewStats] = await Promise.all([
+    API.get(`/api/datasets/${datasetId}`).catch(() => null),
+    API.get(`/api/datasets/${datasetId}/review-stats`).catch(() => null),
+  ]);
+  
+  if (!dataset) {
+    main.innerHTML = '<div class="empty-state"><p>数据集不存在</p></div>';
+    return;
+  }
+
+  const project = await API.get(`/api/projects/${dataset.project_id}`).catch(() => null);
+  const items = await API.get(`/api/datasets/${datasetId}/items?page_size=200`).catch(() => []);
+
+  const previousIndex = _reviewState.currentIndex || 0;
+  _reviewState = {
+    datasetId,
+    dataset,
+    project,
+    items,
+    currentIndex: Math.min(previousIndex, items.length - 1),
+    reviewStats,
+  };
+
+  const isSubmitted = dataset.status === 'submitted';
+  const isReviewed = dataset.status === 'reviewed';
+  const isRejected = dataset.status === 'rejected';
+  const reviewMode = dataset.review_mode || 'quick';
+  const canChangeMode = isSubmitted && !dataset.review_completed;
+  const isQuickMode = reviewMode === 'quick';
+  const isItemByItemMode = reviewMode === 'item_by_item';
+
+  const currentReviewLevel = dataset.current_review_level || 'first_review';
+  const requiredReviewLevels = dataset.required_review_levels || ['first_review', 'second_review'];
+  const hasMultiLevelReview = requiredReviewLevels && requiredReviewLevels.length > 1;
+
+  main.innerHTML = `
+    <div class="breadcrumb">
+      <a href="#/review">审核中心</a>
+      <span>›</span>
+      <span>${escHtml(dataset.name)}</span>
+    </div>
+
+    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:16px">
+      <div>
+        <h2 style="font-size:1.1rem;font-weight:600">${escHtml(dataset.name)} — 审核</h2>
+        <p style="font-size:.85rem;color:var(--gray-500);margin-top:2px">
+          项目: ${project ? escHtml(project.name) : '-'} &nbsp;|&nbsp;
+          类型: ${project ? TASK_LABELS[project.task_type] : '-'} &nbsp;|&nbsp;
+          ${items.length} 条数据
+        </p>
+      </div>
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+        <span class="badge ${DATASET_STATUS_BADGE[dataset.status] || 'badge-secondary'}">${DATASET_STATUS_LABELS[dataset.status] || dataset.status || '未知'}</span>
+        <span class="badge ${isQuickMode ? 'badge-info' : 'badge-warning'}">${getReviewModeLabel(reviewMode)}</span>
+        ${hasMultiLevelReview ? `<span class="badge badge-primary">${getReviewLevelLabel(currentReviewLevel)}</span>` : ''}
+      </div>
+    </div>
+
+    ${hasMultiLevelReview ? renderMultiLevelReviewProgress(dataset, currentReviewLevel, requiredReviewLevels) : ''}
+
+    ${dataset.reject_reason ? `
+    <div style="padding:12px;background:var(--danger-light);border-radius:6px;font-size:.9rem;color:var(--danger);margin-bottom:16px">
+      <strong>⚠ 退回原因：</strong>${escHtml(dataset.reject_reason)}
+    </div>
+    ` : ''}
+
+    ${isSubmitted ? `
+    <div style="margin-bottom:16px;padding:14px;background:var(--warning-light);border-radius:6px">
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px">
+        <div style="font-size:.9rem;color:var(--warning)">
+          <strong>📤 此数据集已提交审核</strong>
+        </div>
+      </div>
+      
+      ${canChangeMode ? `
+      <div style="margin-bottom:12px;padding:12px;background:var(--gray-50);border-radius:6px">
+        <div style="font-size:.85rem;font-weight:600;margin-bottom:8px">选择审核模式：</div>
+        <div style="display:flex;gap:12px">
+          <label style="display:flex;align-items:center;gap:6px;cursor:pointer;padding:8px 12px;border-radius:6px;background:${isQuickMode ? 'var(--primary-light)' : 'white'};border:1px solid ${isQuickMode ? 'var(--primary)' : 'var(--gray-200)'}">
+            <input type="radio" name="review-mode" value="quick" ${isQuickMode ? 'checked' : ''} onchange="setReviewMode('quick')">
+            <div>
+              <div style="font-weight:600">快速审核</div>
+              <div style="font-size:.75rem;color:var(--gray-500)">对整个数据集快速通过/退回</div>
+            </div>
+          </label>
+          <label style="display:flex;align-items:center;gap:6px;cursor:pointer;padding:8px 12px;border-radius:6px;background:${isItemByItemMode ? 'var(--primary-light)' : 'white'};border:1px solid ${isItemByItemMode ? 'var(--primary)' : 'var(--gray-200)'}">
+            <input type="radio" name="review-mode" value="item_by_item" ${isItemByItemMode ? 'checked' : ''} onchange="setReviewMode('item_by_item')">
+            <div>
+              <div style="font-weight:600">逐条审核</div>
+              <div style="font-size:.75rem;color:var(--gray-500)">需要逐条审核每条数据，最后统计结果</div>
+            </div>
+          </label>
+        </div>
+      </div>
+      ` : ''}
+
+      ${isQuickMode && !dataset.review_completed ? `
+      <div style="display:flex;gap:8px">
+        <button class="btn btn-success btn-sm" onclick="showApproveDatasetModal()">✓ 审核通过</button>
+        <button class="btn btn-danger btn-sm" onclick="showRejectDatasetModal()">✗ 退回修改</button>
+      </div>
+      ` : ''}
+      
+      ${isQuickMode && dataset.review_completed ? `
+      <div style="padding:12px;background:var(--info-light);border-radius:6px;font-size:.9rem;color:var(--info)">
+        <strong>ℹ️ 此数据集已完成审核</strong> — 无法再进行审核操作。
+      </div>
+      ` : ''}
+
+      ${isItemByItemMode && !dataset.review_completed ? `
+      <div style="display:flex;gap:8px">
+        ${reviewStats && reviewStats.pending_review === 0 ? `
+        <button class="btn btn-primary btn-sm" onclick="completeItemReview()">✓ 完成审核</button>
+        ` : `
+        <span style="font-size:.85rem;color:var(--gray-500)">请逐条审核所有数据后完成审核</span>
+        `}
+      </div>
+      ` : ''}
+    </div>
+    ` : ''}
+
+    ${renderReviewProgress(items, reviewStats)}
+
+    ${isItemByItemMode ? `
+    <div style="margin-bottom:16px;display:flex;align-items:center;justify-content:space-between">
+      <div>
+        <span style="font-size:.9rem;font-weight:600">数据列表</span>
+        <span style="font-size:.85rem;color:var(--gray-500);margin-left:8px">点击查看详情并审核</span>
+      </div>
+      <div style="display:flex;gap:8px">
+        <button class="btn btn-sm btn-secondary" onclick="reviewNav(-1)" ${_reviewState.currentIndex === 0 ? 'disabled' : ''}>◀ 上一条</button>
+        <span style="font-size:.9rem;display:flex;align-items:center;padding:0 8px">
+          ${_reviewState.currentIndex + 1} / ${items.length}
+        </span>
+        <button class="btn btn-sm btn-secondary" onclick="reviewNav(1)" ${_reviewState.currentIndex >= items.length - 1 ? 'disabled' : ''}>下一条 ▶</button>
+      </div>
+    </div>
+    <div class="card" style="margin-bottom:16px;max-height:200px;overflow-y:auto">
+      <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(100px,1fr));gap:8px;padding:12px" id="review-item-list">
+        ${renderReviewItemList(items, _reviewState.currentIndex)}
+      </div>
+    </div>
+    ` : ''}
+
+    <div id="review-detail"></div>
+  `;
+
+  renderReviewDetail();
+  attachReviewItemListEvents();
+}
+
+function renderMultiLevelReviewProgress(dataset, currentReviewLevel, requiredReviewLevels) {
+  const levels = requiredReviewLevels || ['first_review', 'second_review'];
+  
+  if (!levels || levels.length === 0) {
+    return '';
+  }
+
+  return `
+    <div class="card" style="margin-bottom:16px;padding:16px">
+      <div style="font-weight:600;margin-bottom:12px">📋 多级审核进度</div>
+      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+        ${levels.map((level, idx) => {
+          const isCompleted = 
+            (level === 'first_review' && dataset.first_review_completed) ||
+            (level === 'second_review' && dataset.second_review_completed) ||
+            (level === 'final_review' && dataset.final_review_completed);
+          const isCurrent = currentReviewLevel === level;
+          
+          let statusClass = 'badge-gray';
+          let statusIcon = '○';
+          let bgColor = 'var(--gray-50)';
+          
+          if (isCompleted) {
+            statusClass = 'badge-success';
+            statusIcon = '✓';
+            bgColor = 'var(--success-light)';
+          } else if (isCurrent) {
+            statusClass = 'badge-warning';
+            statusIcon = '▶';
+            bgColor = 'var(--warning-light)';
+          }
+          
+          return `
+            <div style="display:flex;align-items:center;gap:4px">
+              ${idx > 0 ? '<span style="color:var(--gray-400);font-size:1.2rem">→</span>' : ''}
+              <div style="display:flex;align-items:center;gap:6px;padding:8px 12px;border-radius:6px;background:${bgColor}">
+                <span class="badge ${statusClass}">${statusIcon}</span>
+                <span style="font-weight:${isCurrent ? '600' : '400'}">${getReviewLevelLabel(level)}</span>
+              </div>
+            </div>
+          `;
+        }).join('')}
+      </div>
+      ${dataset.first_reviewer || dataset.second_reviewer || dataset.final_reviewer ? `
+      <div style="margin-top:12px;padding-top:12px;border-top:1px solid var(--gray-200);font-size:.85rem;color:var(--gray-600)">
+        ${dataset.first_reviewer ? `<span>初审人: <strong>${dataset.first_reviewer}</strong>${dataset.first_reviewed_at ? ` (${new Date(dataset.first_reviewed_at).toLocaleString('zh-CN')})` : ''}</span>` : ''}
+        ${dataset.second_reviewer ? `<span style="margin-left:16px">复审人: <strong>${dataset.second_reviewer}</strong>${dataset.second_reviewed_at ? ` (${new Date(dataset.second_reviewed_at).toLocaleString('zh-CN')})` : ''}</span>` : ''}
+        ${dataset.final_reviewer ? `<span style="margin-left:16px">终审人: <strong>${dataset.final_reviewer}</strong>${dataset.final_reviewed_at ? ` (${new Date(dataset.final_reviewed_at).toLocaleString('zh-CN')})` : ''}</span>` : ''}
+      </div>
+      ` : ''}
+    </div>
+  `;
+}
+
+function renderReviewItemList(items, currentIndex) {
+  return items.map((item, index) => {
+    const isActive = index === currentIndex;
+    const statusClass = item.status === 'reviewed' ? 'reviewed' : 
+                         item.status === 'rejected' ? 'rejected' : 'pending';
+    const statusBadge = item.status === 'reviewed' ? '✓' : 
+                        item.status === 'rejected' ? '✗' : '';
+    
+    return `
+      <div class="review-item-badge ${isActive ? 'active' : ''} ${statusClass}" 
+           data-index="${index}" 
+           style="padding:8px 12px;border-radius:6px;cursor:pointer;text-align:center;
+                  border:2px solid ${isActive ? 'var(--primary)' : 'var(--gray-200)'};
+                  background:${isActive ? 'var(--primary-light)' : 'white'};
+                  font-weight:${isActive ? '600' : '400'}">
+        <div style="font-size:.9rem">#${index + 1}</div>
+        <div style="font-size:.7rem;color:var(--gray-500);margin-top:2px">
+          ${statusBadge} ${STATUS_LABELS[item.status] || '待审核'}
+        </div>
+      </div>
+    `;
+  }).join('');
+}
+
+function attachReviewItemListEvents() {
+  const itemList = document.getElementById('review-item-list');
+  if (!itemList) return;
+  
+  const badges = itemList.querySelectorAll('.review-item-badge');
+  badges.forEach(badge => {
+    badge.addEventListener('click', () => {
+      const index = parseInt(badge.getAttribute('data-index'));
+      _reviewState.currentIndex = index;
+      renderReviewDatasetPage(`#/review-dataset/${_reviewState.datasetId}`);
+    });
+  });
+}
+
+function renderReviewProgress(items, reviewStats) {
+  const total = items.length;
+  let reviewed = 0;
+  let rejected = 0;
+  let annotated = 0;
+  let pendingReview = 0;
+  
+  if (reviewStats) {
+    reviewed = reviewStats.approved_count || 0;
+    rejected = reviewStats.rejected_count || 0;
+    pendingReview = reviewStats.pending_review || 0;
+    annotated = total - pendingReview;
+  } else {
+    annotated = items.filter(i => i.status === 'annotated' || i.status === 'submitted' || i.status === 'reviewed').length;
+    reviewed = items.filter(i => i.status === 'reviewed').length;
+    rejected = items.filter(i => i.status === 'rejected').length;
+    pendingReview = total - (reviewed + rejected);
+  }
+
+  const progressPct = total > 0 ? Math.round(((reviewed + rejected) / total) * 100) : 0;
+
+  return `
+    <div class="grid grid-4" style="margin-bottom:16px">
+      <div class="stat-box" style="padding:12px">
+        <div class="stat-num" style="font-size:1.2rem">${total}</div>
+        <div class="stat-label">总数据</div>
+      </div>
+      <div class="stat-box" style="padding:12px">
+        <div class="stat-num" style="font-size:1.2rem;color:var(--success)">${reviewed}</div>
+        <div class="stat-label">已通过</div>
+      </div>
+      <div class="stat-box" style="padding:12px">
+        <div class="stat-num" style="font-size:1.2rem;color:var(--danger)">${rejected}</div>
+        <div class="stat-label">已拒绝</div>
+      </div>
+      <div class="stat-box" style="padding:12px">
+        <div class="stat-num" style="font-size:1.2rem;color:var(--gray-400)">${pendingReview}</div>
+        <div class="stat-label">待审核</div>
+      </div>
+    </div>
+    ${reviewStats ? `
+    <div class="card" style="margin-bottom:16px;padding:16px">
+      <div style="display:flex;justify-content:space-between;font-size:.85rem;margin-bottom:6px">
+        <span>审核进度</span><span>${progressPct}% (${reviewed + rejected}/${total})</span>
+      </div>
+      <div class="progress-bar"><div class="progress-fill" style="width:${progressPct}%"></div></div>
+    </div>
+    ` : ''}
+  `;
+}
+
+function renderReviewDetail() {
+  const { items, currentIndex, project, dataset } = _reviewState;
+  const item = items[currentIndex];
+  const detailContainer = document.getElementById('review-detail');
+  if (!detailContainer) return;
+
+  const isSubmitted = dataset.status === 'submitted';
+  const reviewMode = dataset.review_mode || 'quick';
+  const isItemByItemMode = reviewMode === 'item_by_item';
+  const reviewCompleted = dataset.review_completed;
+  const canReview = isSubmitted && !reviewCompleted;
+  const canReviewItem = isItemByItemMode && canReview;
+
+  let annotationHtml = '';
+  const taskType = project.task_type;
+
+  if (taskType === 'text_classification') {
+    const label = item.annotation?.label || '未标注';
+    annotationHtml = `
+      <div class="card" style="margin-bottom:16px">
+        <div class="card-header"><span class="card-title">标注内容</span></div>
+        <div class="form-group">
+          <label>选中标签</label>
+          <div style="padding:12px;background:var(--primary-light);border-radius:6px;font-weight:600;color:var(--primary)">
+            ${escHtml(label)}
+          </div>
+        </div>
+        ${item.annotation?.note ? `
+        <div class="form-group">
+          <label>备注</label>
+          <div style="padding:12px;background:var(--gray-50);border-radius:6px">
+            ${escHtml(item.annotation.note)}
+          </div>
+        </div>
+        ` : ''}
+      </div>
+    `;
+  } else if (taskType === 'ner') {
+    const entities = item.annotation?.entities || [];
+    annotationHtml = `
+      <div class="card" style="margin-bottom:16px">
+        <div class="card-header"><span class="card-title">标注的实体</span></div>
+        ${entities.length === 0 ? `
+          <div style="padding:20px;text-align:center;color:var(--gray-400)">暂无已标注实体</div>
+        ` : `
+          <div style="display:flex;flex-direction:column;gap:8px">
+            ${entities.map(e => `
+              <div style="display:flex;align-items:center;gap:8px;padding:10px 12px;background:var(--gray-50);border-radius:6px;border:1px solid var(--gray-200)">
+                <span style="font-weight:500">${escHtml(e.text)}</span>
+                <span class="badge badge-primary">${escHtml(e.label)}</span>
+              </div>
+            `).join('')}
+          </div>
+        `}
+      </div>
+    `;
+  } else if (taskType === 'qa') {
+    const answer = item.annotation?.answer || '未标注';
+    annotationHtml = `
+      <div class="card" style="margin-bottom:16px">
+        <div class="card-header"><span class="card-title">标注内容</span></div>
+        <div class="form-group">
+          <label>答案</label>
+          <div style="padding:12px;background:var(--gray-50);border-radius:6px;white-space:pre-wrap">
+            ${escHtml(answer)}
+          </div>
+        </div>
+      </div>
+    `;
+  } else if (taskType === 'instruction_tuning' || taskType === 'text_generation') {
+    const output = item.annotation?.output || '未标注';
+    annotationHtml = `
+      <div class="card" style="margin-bottom:16px">
+        <div class="card-header"><span class="card-title">标注内容</span></div>
+        <div class="form-group">
+          <label>${taskType === 'instruction_tuning' ? '输出' : '生成文本'}</label>
+          <div style="padding:12px;background:var(--gray-50);border-radius:6px;white-space:pre-wrap">
+            ${escHtml(output)}
+          </div>
+        </div>
+      </div>
+    `;
+  } else if (taskType === 'event_annotation') {
+    const eventData = item.event_annotation || {};
+    annotationHtml = renderEventAnnotationReview(eventData);
+  }
+
+  detailContainer.innerHTML = `
+    <div class="annotation-layout">
+      <div>
+        <div class="card" style="margin-bottom:16px">
+          <div style="font-size:.8rem;color:var(--gray-500);margin-bottom:8px;font-weight:600">原始数据</div>
+          <div class="annotation-content-card" style="max-height:400px;overflow-y:auto">
+            ${renderRawContent(item, taskType)}
+          </div>
+        </div>
+      </div>
+      <div>
+        <div class="card" style="margin-bottom:16px">
+          <div style="font-size:.85rem;font-weight:600;margin-bottom:12px">标注信息</div>
+          <div class="form-group">
+            <label>当前状态</label>
+            <span class="badge ${STATUS_BADGE[item.status]}">${STATUS_LABELS[item.status]}</span>
+          </div>
+          <div class="form-group">
+            <label>标注人</label>
+            <div style="font-weight:500">${item.annotator || '未标注'}</div>
+          </div>
+        </div>
+        ${annotationHtml}
+        
+        ${canReviewItem ? `
+        <div class="card">
+          <div style="font-size:.85rem;font-weight:600;margin-bottom:12px">审核操作</div>
+          <div style="display:flex;gap:8px">
+            <button class="btn btn-success" style="flex:1" onclick="reviewCurrentItem(true)">✓ 通过</button>
+            <button class="btn btn-danger" style="flex:1" onclick="reviewCurrentItem(false)">✗ 拒绝</button>
+          </div>
+        </div>
+        ` : ''}
+        
+        ${canReview && !canReviewItem ? `
+        <div class="card" style="background:var(--gray-50);border:none">
+          <div style="font-size:.85rem;color:var(--gray-500);text-align:center;padding:12px">
+            当前为快速审核模式，请在页面顶部点击"审核通过"或"退回修改"按钮。
+            <a href="#" onclick="event.preventDefault(); setReviewMode('item_by_item'); return false;" style="color:var(--primary);margin-left:8px">切换到逐条审核模式</a>
+          </div>
+        </div>
+        ` : ''}
+        
+        ${item.status === 'rejected' && item.annotation?.reject_reason ? `
+        <div class="card" style="margin-top:16px;background:var(--danger-light);border:none">
+          <div style="font-size:.85rem;font-weight:600;margin-bottom:8px;color:var(--danger)">拒绝原因</div>
+          <div style="color:var(--danger)">${escHtml(item.annotation.reject_reason)}</div>
+        </div>
+        ` : ''}
+      </div>
+    </div>
+  `;
+}
+
+function renderRawContent(item, taskType) {
+  const content = item.content || {};
+  
+  if (taskType === 'text_classification' || taskType === 'ner') {
+    return escHtml(content.text || JSON.stringify(content));
+  } else if (taskType === 'qa') {
+    return `
+      <div style="margin-bottom:12px">
+        <div style="font-size:.8rem;font-weight:600;color:var(--gray-500);margin-bottom:4px">上下文</div>
+        <div>${escHtml(content.context || '')}</div>
+      </div>
+      <div>
+        <div style="font-size:.8rem;font-weight:600;color:var(--warning);margin-bottom:4px">问题</div>
+        <div>${escHtml(content.question || '')}</div>
+      </div>
+    `;
+  } else if (taskType === 'instruction_tuning') {
+    return `
+      <div style="margin-bottom:12px">
+        <div style="font-size:.8rem;font-weight:600;color:var(--gray-500);margin-bottom:4px">指令</div>
+        <div>${escHtml(content.instruction || '')}</div>
+      </div>
+      ${content.input ? `
+      <div>
+        <div style="font-size:.8rem;font-weight:600;color:var(--gray-500);margin-bottom:4px">输入</div>
+        <div>${escHtml(content.input)}</div>
+      </div>
+      ` : ''}
+    `;
+  } else if (taskType === 'text_generation') {
+    return `
+      <div style="font-size:.8rem;font-weight:600;color:var(--gray-500);margin-bottom:4px">提示词</div>
+      <div>${escHtml(content.prompt || JSON.stringify(content))}</div>
+    `;
+  } else if (taskType === 'event_annotation') {
+    return escHtml(content.text || content.prompt || JSON.stringify(content));
+  }
+  return escHtml(JSON.stringify(content));
+}
+
+function renderEventAnnotationReview(eventData) {
+  const basicInfo = eventData.basic_info || {};
+  const timeInfo = eventData.time_info || {};
+  const locationInfo = eventData.location_info || {};
+  const participantInfo = eventData.participant_info || {};
+  const eventTypeInfo = eventData.event_type_info || {};
+  const causalityInfo = eventData.causality_info || {};
+  const sentimentInfo = eventData.sentiment_info || {};
+  const sourceInfo = eventData.source_info || {};
+
+  let html = '<div class="card" style="margin-bottom:16px"><div class="card-header"><span class="card-title">事件属性标注</span></div><div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">';
+
+  if (basicInfo.event_title || basicInfo.event_summary) {
+    html += `
+      <div style="grid-column:span 2">
+        <div style="font-size:.8rem;color:var(--gray-500);margin-bottom:4px;font-weight:600">基本信息</div>
+        ${basicInfo.event_title ? `<div style="margin-bottom:6px"><strong>标题:</strong> ${escHtml(basicInfo.event_title)}</div>` : ''}
+        ${basicInfo.event_summary ? `<div><strong>摘要:</strong> ${escHtml(basicInfo.event_summary)}</div>` : ''}
+      </div>
+    `;
+  }
+
+  if (timeInfo.event_time || timeInfo.event_date) {
+    html += `
+      <div>
+        <div style="font-size:.8rem;color:var(--gray-500);margin-bottom:4px;font-weight:600">时间信息</div>
+        ${timeInfo.event_date ? `<div><strong>日期:</strong> ${escHtml(timeInfo.event_date)}</div>` : ''}
+        ${timeInfo.event_time ? `<div><strong>时间:</strong> ${escHtml(timeInfo.event_time)}</div>` : ''}
+        ${timeInfo.time_precision ? `<div style="font-size:.85rem;color:var(--gray-500)">精度: ${escHtml(timeInfo.time_precision)}</div>` : ''}
+      </div>
+    `;
+  }
+
+  if (locationInfo.location_name || locationInfo.location_type) {
+    html += `
+      <div>
+        <div style="font-size:.8rem;color:var(--gray-500);margin-bottom:4px;font-weight:600">地点信息</div>
+        ${locationInfo.location_name ? `<div><strong>名称:</strong> ${escHtml(locationInfo.location_name)}</div>` : ''}
+        ${locationInfo.location_type ? `<div><strong>类型:</strong> ${escHtml(locationInfo.location_type)}</div>` : ''}
+      </div>
+    `;
+  }
+
+  if (participantInfo.participants && participantInfo.participants.length > 0) {
+    html += `
+      <div>
+        <div style="font-size:.8rem;color:var(--gray-500);margin-bottom:4px;font-weight:600">参与者</div>
+        ${participantInfo.participants.map(p => `
+          <div style="margin-bottom:4px">
+            ${p.name ? `<strong>${escHtml(p.name)}</strong>` : ''}
+            ${p.role ? `(${escHtml(p.role)})` : ''}
+          </div>
+        `).join('')}
+      </div>
+    `;
+  }
+
+  if (eventTypeInfo.main_event_type || eventTypeInfo.event_severity) {
+    html += `
+      <div>
+        <div style="font-size:.8rem;color:var(--gray-500);margin-bottom:4px;font-weight:600">事件类型</div>
+        ${eventTypeInfo.main_event_type ? `<div><strong>主类型:</strong> ${escHtml(eventTypeInfo.main_event_type)}</div>` : ''}
+        ${eventTypeInfo.event_severity ? `<div><strong>严重程度:</strong> ${escHtml(eventTypeInfo.event_severity)}</div>` : ''}
+      </div>
+    `;
+  }
+
+  html += '</div></div>';
+  return html;
+}
+
+window.reviewNav = function (dir) {
+  const { items, currentIndex } = _reviewState;
+  _reviewState.currentIndex = Math.max(0, Math.min(items.length - 1, currentIndex + dir));
+  renderReviewDatasetPage(`#/review-dataset/${_reviewState.datasetId}`);
+};
+
+window.setReviewMode = async function (mode) {
+  const { datasetId } = _reviewState;
+  try {
+    await API.post(`/api/datasets/${datasetId}/set-review-mode`, { review_mode: mode });
+    toast(`已切换到${REVIEW_MODE_LABELS[mode]}模式`, 'success');
+    renderReviewDatasetPage(`#/review-dataset/${datasetId}`);
+  } catch (e) {
+    toast(e.message, 'error');
+  }
+};
+
+window.reviewCurrentItem = async function (approved) {
+  const { items, currentIndex, datasetId, dataset } = _reviewState;
+  const item = items[currentIndex];
+  const hasMultiLevel = dataset?.required_review_levels && dataset.required_review_levels.length > 0;
+  const currentLevel = dataset?.current_review_level || 'first_review';
+
+  if (!approved) {
+    window._pendingReviewItem = { item, approved, datasetId, hasMultiLevel, currentLevel };
+    showRejectItemModal();
+    return;
+  }
+
+  await doReviewCurrentItem(item, approved, null, null, null);
+};
+
+function showRejectItemModal() {
+  const pending = window._pendingReviewItem;
+  if (!pending) return;
+  
+  const { item, currentLevel } = pending;
+  const itemIndex = _reviewState.currentIndex + 1;
+  
+  openModal(`
+    <div class="modal-title">拒绝数据项 #${itemIndex}</div>
+    <div style="margin-bottom:16px">
+      <div style="font-size:.85rem;font-weight:600;margin-bottom:8px">当前审核级别: ${REVIEW_LEVEL_LABELS[currentLevel] || currentLevel}</div>
+      <div style="font-size:.85rem;color:var(--gray-600);padding:12px;background:var(--gray-50);border-radius:6px;max-height:100px;overflow-y:auto">
+        ${escHtml(itemSummary(item.content) || '查看详情了解内容')}
+      </div>
+    </div>
+    <div class="form-group">
+      <label>拒绝原因</label>
+      <textarea id="reject-item-reason-input" rows="3" placeholder="请输入拒绝原因..."></textarea>
+    </div>
+    <div class="form-group">
+      <label>错误类型（可多选）</label>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px">
+        ${Object.entries(ERROR_TYPE_LABELS).map(([key, label]) => `
+          <label style="display:flex;align-items:center;gap:6px;cursor:pointer;padding:6px 8px;border-radius:4px;background:var(--gray-50)">
+            <input type="checkbox" class="item-error-type-checkbox" value="${key}">
+            <span style="font-size:.8rem">${label}</span>
+          </label>
+        `).join('')}
+      </div>
+    </div>
+    <div class="form-group">
+      <label>审核备注（可选）</label>
+      <textarea id="review-item-comments-input" rows="2" placeholder="请输入其他审核备注..."></textarea>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-secondary" onclick="closeModal()">取消</button>
+      <button class="btn btn-danger" onclick="doRejectCurrentItem()">✗ 确认拒绝</button>
+    </div>
+  `);
+}
+
+window.doRejectCurrentItem = async function () {
+  const pending = window._pendingReviewItem;
+  if (!pending) return;
+  
+  const rejectReason = document.getElementById('reject-item-reason-input')?.value?.trim() || '审核未通过';
+  const reviewComments = document.getElementById('review-item-comments-input')?.value?.trim() || null;
+  
+  const errorTypes = [];
+  document.querySelectorAll('.item-error-type-checkbox:checked').forEach(cb => {
+    errorTypes.push(cb.value);
+  });
+  
+  await doReviewCurrentItem(pending.item, false, rejectReason, errorTypes.length > 0 ? errorTypes : null, reviewComments);
+  closeModal();
+  window._pendingReviewItem = null;
+};
+
+async function doReviewCurrentItem(item, approved, rejectReason, errorTypes, reviewComments) {
+  const { datasetId, dataset } = _reviewState;
+  const hasMultiLevel = dataset?.required_review_levels && dataset.required_review_levels.length > 0;
+
+  try {
+    let result;
+    if (hasMultiLevel) {
+      result = await API.post(`/api/datasets/${datasetId}/items/${item.id}/multi-level-review-item`, {
+        approved,
+        reject_reason: rejectReason,
+        error_types: errorTypes,
+        review_comments: reviewComments
+      });
+    } else {
+      const url = rejectReason 
+        ? `/api/datasets/${datasetId}/items/${item.id}/review-item?approved=${approved}&reject_reason=${encodeURIComponent(rejectReason)}`
+        : `/api/datasets/${datasetId}/items/${item.id}/review-item?approved=${approved}`;
+      result = await API.post(url);
+    }
+    
+    item.status = approved ? 'reviewed' : 'rejected';
+    if (!approved && rejectReason) {
+      item.annotation = item.annotation || {};
+      item.annotation.reject_reason = rejectReason;
+    }
+    
+    if (_reviewState.reviewStats && result) {
+      _reviewState.reviewStats.reviewed_count = result.reviewed_count ?? _reviewState.reviewStats.reviewed_count;
+      _reviewState.reviewStats.approved_count = result.approved_count ?? _reviewState.reviewStats.approved_count;
+      _reviewState.reviewStats.rejected_count = result.rejected_count ?? _reviewState.reviewStats.rejected_count;
+    }
+    
+    toast(approved ? '已通过审核' : '已拒绝', approved ? 'success' : 'error');
+    renderReviewDatasetPage(`#/review-dataset/${datasetId}`);
+  } catch (e) {
+    toast(e.message, 'error');
+  }
+}
+
+window.showApproveDatasetModal = function () {
+  const { datasetId } = _reviewState;
+  openModal(`
+    <div class="modal-title">确认通过审核</div>
+    <div style="margin-bottom:16px">
+      <p>确定要通过此数据集的审核吗？</p>
+      <p style="font-size:.85rem;color:var(--gray-500);margin-top:8px">
+        审核通过后，数据集状态将变为"已审核通过"，标注员无法再修改。
+      </p>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-secondary" onclick="closeModal()">取消</button>
+      <button class="btn btn-success" onclick="approveDataset()">✓ 确认通过</button>
+    </div>
+  `);
+};
+
+window.showRejectDatasetModal = function () {
+  const { datasetId, dataset } = _reviewState;
+  const currentLevel = dataset?.current_review_level || 'first_review';
+  
+  openModal(`
+    <div class="modal-title">退回修改</div>
+    <div style="margin-bottom:16px">
+      <div style="font-size:.85rem;font-weight:600;margin-bottom:8px">当前审核级别: ${REVIEW_LEVEL_LABELS[currentLevel] || currentLevel}</div>
+    </div>
+    <div class="form-group">
+      <label>退回原因</label>
+      <textarea id="reject-reason-input" rows="3" placeholder="请输入退回原因..."></textarea>
+    </div>
+    <div class="form-group">
+      <label>错误类型（可多选）</label>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+        ${Object.entries(ERROR_TYPE_LABELS).map(([key, label]) => `
+          <label style="display:flex;align-items:center;gap:6px;cursor:pointer;padding:6px 8px;border-radius:4px;background:var(--gray-50)">
+            <input type="checkbox" class="error-type-checkbox" value="${key}">
+            <span style="font-size:.85rem">${label}</span>
+          </label>
+        `).join('')}
+      </div>
+    </div>
+    <div class="form-group">
+      <label>审核备注（可选）</label>
+      <textarea id="review-comments-input" rows="2" placeholder="请输入其他审核备注..."></textarea>
+    </div>
+    <div style="font-size:.85rem;color:var(--gray-500);margin-bottom:16px">
+      退回后，标注员可以修改标注内容并重新提交。
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-secondary" onclick="closeModal()">取消</button>
+      <button class="btn btn-danger" onclick="rejectDataset()">✗ 确认退回</button>
+    </div>
+  `);
+};
+
+window.approveDataset = async function () {
+  const { datasetId, dataset } = _reviewState;
+  const hasMultiLevel = dataset?.required_review_levels && dataset.required_review_levels.length > 0;
+  
+  try {
+    let result;
+    if (hasMultiLevel) {
+      result = await API.post(`/api/datasets/${datasetId}/multi-level-review-quick`, {
+        approved: true,
+        review_comments: '审核通过'
+      });
+    } else {
+      result = await API.post(`/api/datasets/${datasetId}/review-quick?approved=true`);
+    }
+    closeModal();
+    
+    if (hasMultiLevel && result.current_review_level && !result.review_completed) {
+      toast(`已通过${REVIEW_LEVEL_LABELS[dataset.current_review_level] || dataset.current_review_level}，进入${REVIEW_LEVEL_LABELS[result.current_review_level] || result.current_review_level}`, 'success');
+      renderReviewDatasetPage(`#/review-dataset/${datasetId}`);
+    } else {
+      toast('数据集已审核通过', 'success');
+      navigate('#/review');
+    }
+  } catch (e) {
+    toast(e.message, 'error');
+  }
+};
+
+window.rejectDataset = async function () {
+  const { datasetId, dataset } = _reviewState;
+  const hasMultiLevel = dataset?.required_review_levels && dataset.required_review_levels.length > 0;
+  const rejectReason = document.getElementById('reject-reason-input')?.value?.trim() || '审核未通过';
+  const reviewComments = document.getElementById('review-comments-input')?.value?.trim() || null;
+  
+  const errorTypes = [];
+  document.querySelectorAll('.error-type-checkbox:checked').forEach(cb => {
+    errorTypes.push(cb.value);
+  });
+  
+  try {
+    if (hasMultiLevel) {
+      await API.post(`/api/datasets/${datasetId}/multi-level-review-quick`, {
+        approved: false,
+        reject_reason: rejectReason,
+        error_types: errorTypes.length > 0 ? errorTypes : null,
+        review_comments: reviewComments
+      });
+    } else {
+      await API.post(`/api/datasets/${datasetId}/review-quick?approved=false&reject_reason=${encodeURIComponent(rejectReason)}`);
+    }
+    closeModal();
+    toast('数据集已退回修改', 'error');
+    navigate('#/review');
+  } catch (e) {
+    toast(e.message, 'error');
+  }
+};
+
+window.completeItemReview = async function () {
+  const { datasetId, reviewStats, dataset } = _reviewState;
+  const hasMultiLevel = dataset?.required_review_levels && dataset.required_review_levels.length > 0;
+  const currentLevel = dataset?.current_review_level || 'first_review';
+  
+  if (!confirm(`确认完成${REVIEW_LEVEL_LABELS[currentLevel] || currentLevel}？\n\n已通过: ${reviewStats?.approved_count || 0} 条\n已拒绝: ${reviewStats?.rejected_count || 0} 条\n\n如果有拒绝的数据，整个数据集将被退回修改。`)) {
+    return;
+  }
+  
+  try {
+    let result;
+    if (hasMultiLevel) {
+      result = await API.post(`/api/datasets/${datasetId}/complete-multi-level-review`);
+    } else {
+      result = await API.post(`/api/datasets/${datasetId}/complete-item-review`);
+    }
+    
+    if (hasMultiLevel && result.current_review_level && !result.review_completed) {
+      toast(`已完成${REVIEW_LEVEL_LABELS[currentLevel] || currentLevel}，进入${REVIEW_LEVEL_LABELS[result.current_review_level] || result.current_review_level}`, 'success');
+      renderReviewDatasetPage(`#/review-dataset/${datasetId}`);
+    } else {
+      toast(`审核完成！状态: ${result.status === 'reviewed' ? '已通过' : '已退回'}`, 'success');
+      navigate('#/review');
+    }
+  } catch (e) {
+    toast(e.message, 'error');
+  }
 };
 
 /* =====================================================================
@@ -578,7 +2530,22 @@ async function renderDatasetPage(hash) {
               </tr>
             </thead>
             <tbody>
-              ${items.map((item, i) => `
+              ${items.map((item, i) => {
+                const isPending = item.status === 'pending';
+                const isAnnotated = item.status === 'annotated';
+                const isSubmitted = item.status === 'submitted' || item.status === 'reviewed';
+                const isRejected = item.status === 'rejected';
+                
+                let buttonHtml = '';
+                if (isPending) {
+                  buttonHtml = `<button class="btn btn-sm btn-primary" onclick="navigate('#/annotate/${datasetId}/${item.id}')">标注</button>`;
+                } else if (isAnnotated || isRejected) {
+                  buttonHtml = `<button class="btn btn-sm btn-warning" onclick="navigate('#/annotate/${datasetId}/${item.id}')">修改</button>`;
+                } else if (isSubmitted) {
+                  buttonHtml = `<button class="btn btn-sm btn-secondary" disabled style="opacity:.6;cursor:not-allowed">已提交审核</button>`;
+                }
+                
+                return `
                 <tr>
                   <td style="color:var(--gray-400)">${item.id}</td>
                   <td style="max-width:360px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">
@@ -587,10 +2554,10 @@ async function renderDatasetPage(hash) {
                   <td><span class="badge ${STATUS_BADGE[item.status]}">${STATUS_LABELS[item.status]}</span></td>
                   <td style="color:var(--gray-500)">${item.annotator || '-'}</td>
                   <td>
-                    <button class="btn btn-sm btn-primary" onclick="navigate('#/annotate/${datasetId}/${item.id}')">标注</button>
+                    ${buttonHtml}
                   </td>
                 </tr>
-              `).join('')}
+              `}).join('')}
             </tbody>
           </table>
         </div>
@@ -604,11 +2571,278 @@ async function renderDatasetPage(hash) {
    ===================================================================== */
 register('#/annotate', renderAnnotatePage);
 
+const ANNOTATION_WORKFLOWS = {
+  text_classification: {
+    name: '文本分类标注',
+    steps: [
+      { id: 'content', name: '查看文本', description: '仔细阅读需要分类的文本内容', required: true },
+      { id: 'select_label', name: '选择标签', description: '根据文本内容选择合适的分类标签', required: true },
+      { id: 'review', name: '确认标注', description: '检查标注是否正确，然后保存', required: true },
+    ]
+  },
+  ner: {
+    name: '命名实体识别标注',
+    steps: [
+      { id: 'content', name: '查看文本', description: '仔细阅读需要标注的文本内容', required: true },
+      { id: 'select_entities', name: '标注实体', description: '选中文本中的实体并选择对应的实体类型', required: true },
+      { id: 'review', name: '确认标注', description: '检查所有实体是否正确标注', required: true },
+    ]
+  },
+  qa: {
+    name: '问答标注',
+    steps: [
+      { id: 'context', name: '阅读上下文', description: '仔细阅读提供的上下文信息', required: true },
+      { id: 'question', name: '理解问题', description: '明确需要回答的问题', required: true },
+      { id: 'answer', name: '填写答案', description: '根据上下文内容填写准确的答案', required: true },
+      { id: 'review', name: '确认标注', description: '检查答案是否准确完整', required: true },
+    ]
+  },
+  instruction_tuning: {
+    name: '指令微调标注',
+    steps: [
+      { id: 'instruction', name: '理解指令', description: '仔细阅读需要执行的指令', required: true },
+      { id: 'input', name: '查看输入', description: '查看提供的输入内容（如有）', required: false },
+      { id: 'output', name: '填写输出', description: '根据指令填写期望的模型输出', required: true },
+      { id: 'review', name: '确认标注', description: '检查输出是否符合指令要求', required: true },
+    ]
+  },
+  text_generation: {
+    name: '文本生成标注',
+    steps: [
+      { id: 'prompt', name: '理解提示词', description: '仔细阅读生成提示词', required: true },
+      { id: 'output', name: '填写生成内容', description: '根据提示词填写期望的生成文本', required: true },
+      { id: 'review', name: '确认标注', description: '检查生成内容是否符合要求', required: true },
+    ]
+  },
+  event_annotation: {
+    name: '事件属性标注',
+    steps: [
+      { id: 'basic', name: '基本信息', description: '填写事件的基本信息（标题、摘要等）', required: true },
+      { id: 'time', name: '时间属性', description: '填写事件发生的时间信息', required: false },
+      { id: 'location', name: '地点属性', description: '填写事件发生的地点信息', required: false },
+      { id: 'participant', name: '参与者', description: '填写事件的参与者信息', required: false },
+      { id: 'type', name: '事件类型', description: '选择事件的类型和严重程度', required: true },
+      { id: 'other', name: '其他属性', description: '填写因果关系、情感倾向等其他属性', required: false },
+      { id: 'review', name: '确认标注', description: '检查所有属性是否填写完整', required: true },
+    ]
+  }
+};
+
+function isAnnotationComplete(taskType, item, currentState) {
+  const status = item.status;
+  if (status === 'annotated' || status === 'submitted' || status === 'reviewed') {
+    return true;
+  }
+
+  switch (taskType) {
+    case 'text_classification':
+      if (item.annotation?.label) {
+        return true;
+      }
+      return currentState && currentState.selectedLabel !== undefined && currentState.selectedLabel !== null;
+    
+    case 'ner':
+      if (item.annotation?.entities && item.annotation.entities.length > 0) {
+        return true;
+      }
+      return currentState && currentState.nerEntities && currentState.nerEntities.length > 0;
+    
+    case 'qa':
+      if (item.annotation?.answer && item.annotation.answer.trim().length > 0) {
+        return true;
+      }
+      const qaAnswer = document.getElementById('qa-answer')?.value?.trim();
+      return qaAnswer && qaAnswer.length > 0;
+    
+    case 'instruction_tuning':
+      if (item.annotation?.output && item.annotation.output.trim().length > 0) {
+        return true;
+      }
+      const instOutput = document.getElementById('inst-output')?.value?.trim();
+      return instOutput && instOutput.length > 0;
+    
+    case 'text_generation':
+      if (item.annotation?.output && item.annotation.output.trim().length > 0) {
+        return true;
+      }
+      const genOutput = document.getElementById('gen-output')?.value?.trim();
+      return genOutput && genOutput.length > 0;
+    
+    case 'event_annotation':
+      if (item.event_annotation) {
+        const existing = item.event_annotation;
+        const basicInfo = existing.basic_info || {};
+        const eventTypeInfo = existing.event_type_info || {};
+        const hasBasicRequired = basicInfo.event_title && basicInfo.event_title.trim().length > 0;
+        const hasEventType = eventTypeInfo.main_event_type && eventTypeInfo.main_event_type.trim().length > 0;
+        if (hasBasicRequired || hasEventType) {
+          return true;
+        }
+      }
+      
+      if (!currentState || !currentState.data) return false;
+      const data = currentState.data;
+      const basicInfo = data.basic_info || {};
+      const eventTypeInfo = data.event_type_info || {};
+      const hasBasicRequired = basicInfo.event_title && basicInfo.event_title.trim().length > 0;
+      const hasEventType = eventTypeInfo.main_event_type && eventTypeInfo.main_event_type.trim().length > 0;
+      return hasBasicRequired || hasEventType;
+    
+    default:
+      return false;
+  }
+}
+
+function getCurrentAnnotationState(taskType) {
+  switch (taskType) {
+    case 'text_classification':
+      return { selectedLabel: window._selectedLabel };
+    
+    case 'ner':
+      return { nerEntities: window._nerEntities };
+    
+    case 'event_annotation':
+      return { data: _eventAnnotationState?.data };
+    
+    default:
+      return {};
+  }
+}
+
+function renderWorkflowIndicator(taskType, item) {
+  const workflow = ANNOTATION_WORKFLOWS[taskType];
+  if (!workflow) return '';
+
+  const currentState = getCurrentAnnotationState(taskType);
+  const isComplete = isAnnotationComplete(taskType, item, currentState);
+
+  let completedSteps = new Set();
+  
+  if (isComplete) {
+    workflow.steps.forEach((step, idx) => completedSteps.add(idx));
+  } else {
+    switch (taskType) {
+      case 'text_classification':
+        completedSteps.add(0);
+        if (currentState.selectedLabel) {
+          completedSteps.add(1);
+        }
+        break;
+      
+      case 'ner':
+        completedSteps.add(0);
+        if (currentState.nerEntities && currentState.nerEntities.length > 0) {
+          completedSteps.add(1);
+        }
+        break;
+      
+      case 'qa':
+        completedSteps.add(0);
+        completedSteps.add(1);
+        const qaAnswer = document.getElementById('qa-answer')?.value?.trim();
+        if (qaAnswer && qaAnswer.length > 0) {
+          completedSteps.add(2);
+        }
+        break;
+      
+      case 'instruction_tuning':
+        completedSteps.add(0);
+        const instInput = _annotateState?.items?.[_annotateState.currentIndex]?.content?.input;
+        if (instInput) completedSteps.add(1);
+        else completedSteps.add(1);
+        const instOutput = document.getElementById('inst-output')?.value?.trim();
+        if (instOutput && instOutput.length > 0) {
+          completedSteps.add(2);
+        }
+        break;
+      
+      case 'text_generation':
+        completedSteps.add(0);
+        const genOutput = document.getElementById('gen-output')?.value?.trim();
+        if (genOutput && genOutput.length > 0) {
+          completedSteps.add(1);
+        }
+        break;
+      
+      case 'event_annotation':
+        const data = _eventAnnotationState?.data || {};
+        const basicInfo = data.basic_info || {};
+        if (basicInfo.event_title) completedSteps.add(0);
+        else completedSteps.add(0);
+        
+        const timeInfo = data.time_info || {};
+        if (Object.keys(timeInfo).length > 0) completedSteps.add(1);
+        
+        const locationInfo = data.location_info || {};
+        if (Object.keys(locationInfo).length > 0) completedSteps.add(2);
+        
+        const participantInfo = data.participant_info || {};
+        if (Object.keys(participantInfo).length > 0) completedSteps.add(3);
+        
+        const eventTypeInfo = data.event_type_info || {};
+        if (eventTypeInfo.main_event_type) completedSteps.add(4);
+        
+        const otherInfo = {
+          ...data.causality_info,
+          ...data.sentiment_info,
+          ...data.source_info,
+          ...data.timeline_info,
+          ...data.context_info
+        };
+        if (Object.keys(otherInfo).length > 0) completedSteps.add(5);
+        break;
+    }
+  }
+
+  let currentStep = workflow.steps.length - 1;
+  for (let i = 0; i < workflow.steps.length; i++) {
+    if (!completedSteps.has(i)) {
+      currentStep = i;
+      break;
+    }
+  }
+
+  let stepsHtml = workflow.steps.map((step, idx) => {
+    const isCompleted = completedSteps.has(idx);
+    const isCurrent = idx === currentStep;
+    const stepClass = isCompleted ? 'step-completed' : isCurrent ? 'step-current' : 'step-pending';
+    const requiredMark = step.required ? '<span style="color:var(--danger);margin-left:2px">*</span>' : '';
+
+    return `
+      <div class="workflow-step ${stepClass}" data-step="${idx}">
+        <div class="step-icon">
+          ${isCompleted ? '✓' : idx + 1}
+        </div>
+        <div class="step-content">
+          <div class="step-name">${step.name}${requiredMark}</div>
+          <div class="step-desc">${step.description}</div>
+        </div>
+      </div>
+    `;
+  }).join('');
+
+  const statusClass = isComplete ? 'status-complete' : 'status-incomplete';
+  const statusText = isComplete ? '✓ 标注完成' : '○ 标注进行中';
+
+  return `
+    <div class="workflow-indicator card" style="margin-bottom:16px">
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px">
+        <div style="font-weight:600;color:var(--gray-700)">📋 ${workflow.name}</div>
+        <div class="workflow-status ${statusClass}">${statusText}</div>
+      </div>
+      <div class="workflow-steps">
+        ${stepsHtml}
+      </div>
+    </div>
+  `;
+}
+
 let _annotateState = {
   datasetId: null,
   items: [],
   currentIndex: 0,
   project: null,
+  isEditing: false,
 };
 
 async function renderAnnotatePage(hash) {
@@ -628,12 +2862,17 @@ async function renderAnnotatePage(hash) {
   const project = await API.get(`/api/projects/${ds.project_id}`).catch(() => null);
   if (!project) { main.innerHTML = '<div class="empty-state"><p>项目不存在</p></div>'; return; }
 
+  const currentItem = itemId ? items.find(i => i.id === itemId) : items[0];
+  const itemStatus = currentItem?.status || 'pending';
+  const isAnnotatedOrRejected = itemStatus === 'annotated' || itemStatus === 'rejected';
+  
   _annotateState = {
     datasetId,
     items,
     currentIndex: itemId ? items.findIndex(i => i.id === itemId) : 0,
     project,
     dataset: ds,
+    isEditing: false,
   };
   if (_annotateState.currentIndex < 0) _annotateState.currentIndex = 0;
 
@@ -641,7 +2880,7 @@ async function renderAnnotatePage(hash) {
 }
 
 function renderAnnotateUI(main) {
-  const { items, currentIndex, project, dataset, datasetId } = _annotateState;
+  const { items, currentIndex, project, dataset, datasetId, isEditing } = _annotateState;
 
   if (items.length === 0) {
     main.innerHTML = `
@@ -657,7 +2896,30 @@ function renderAnnotateUI(main) {
   }
 
   const item = items[currentIndex];
+  const itemStatus = item.status || 'pending';
+  const isItemPending = itemStatus === 'pending';
+  const isItemAnnotated = itemStatus === 'annotated';
+  const isItemRejected = itemStatus === 'rejected';
+  const isItemSubmitted = itemStatus === 'submitted' || itemStatus === 'reviewed';
+  
+  const canEditItem = isItemPending || isEditing;
+  const showReAnnotateButton = (isItemAnnotated || isItemRejected) && !isEditing;
+  const isLocked = !canEditItem && !isItemSubmitted;
+
   const pending = items.filter(i => i.status === 'pending').length;
+  const annotated = items.filter(i => i.status === 'annotated').length;
+  const submitted = items.filter(i => i.status === 'submitted').length;
+  const reviewed = items.filter(i => i.status === 'reviewed').length;
+  const currentState = getCurrentAnnotationState(project.task_type);
+  const isComplete = isAnnotationComplete(project.task_type, item, currentState);
+
+  const canGoNext = isComplete || currentIndex === items.length - 1;
+  
+  const datasetStatus = dataset.status || 'draft';
+  const isDatasetSubmitted = datasetStatus === 'submitted' || datasetStatus === 'reviewed';
+  const isDatasetRejected = datasetStatus === 'rejected';
+  const canSubmitDataset = pending === 0 && datasetStatus === 'draft';
+  const canResubmitDataset = pending === 0 && isDatasetRejected;
 
   main.innerHTML = `
     <div class="breadcrumb">
@@ -671,47 +2933,202 @@ function renderAnnotateUI(main) {
       <div>
         <h2 style="font-size:1.1rem;font-weight:600">${escHtml(dataset.name)} — 标注</h2>
         <p style="font-size:.85rem;color:var(--gray-500);margin-top:2px">
-          ${currentIndex+1} / ${items.length} &nbsp;|&nbsp; 待标注: ${pending}
+          ${currentIndex+1} / ${items.length} &nbsp;|&nbsp; 
+          待标注: ${pending} &nbsp;|&nbsp; 
+          已标注: ${annotated} &nbsp;|&nbsp; 
+          已提交: ${submitted} &nbsp;|&nbsp; 
+          已审核: ${reviewed}
         </p>
       </div>
       <div style="display:flex;gap:8px">
         <button class="btn btn-secondary btn-sm" onclick="annotateNav(-1)" ${currentIndex===0?'disabled':''}>◀ 上一条</button>
-        <button class="btn btn-secondary btn-sm" onclick="annotateNav(1)" ${currentIndex===items.length-1?'disabled':''}>下一条 ▶</button>
+        <button class="btn btn-secondary btn-sm ${!canGoNext ? 'btn-disabled' : ''}" 
+                onclick="annotateNav(1)" 
+                ${!canGoNext ? 'disabled' : ''}>
+          下一条 ▶
+        </button>
       </div>
     </div>
 
-    <div style="margin-bottom:12px">
-      <div class="progress-bar">
-        <div class="progress-fill" style="width:${Math.round((items.filter(i=>i.status!=='pending').length/items.length)*100)}%"></div>
+    <div style="display:flex;align-items:center;gap:12px;margin-bottom:12px">
+      <div style="flex:1">
+        <div class="progress-bar">
+          <div class="progress-fill" style="width:${Math.round((items.filter(i=>i.status!=='pending').length/items.length)*100)}%"></div>
+        </div>
+      </div>
+      <div style="display:flex;align-items:center;gap:8px">
+        <span class="badge ${datasetStatus === 'draft' ? 'badge-info' : 
+                              datasetStatus === 'submitted' ? 'badge-warning' : 
+                              datasetStatus === 'reviewed' ? 'badge-success' : 'badge-danger'}">
+          ${datasetStatus === 'draft' ? '📝 草稿' : 
+            datasetStatus === 'submitted' ? '📤 已提交审核' : 
+            datasetStatus === 'reviewed' ? '✓ 已审核通过' : '✗ 已退回'}
+        </span>
       </div>
     </div>
+
+    ${isDatasetRejected && dataset.reject_reason ? `
+    <div style="padding:12px;background:var(--danger-light);border-radius:6px;font-size:.9rem;color:var(--danger);margin-bottom:12px">
+      <strong>⚠ 审核退回：</strong>${escHtml(dataset.reject_reason)}
+    </div>
+    ` : ''}
+
+    ${canSubmitDataset ? `
+    <div style="margin-bottom:12px;padding:14px;background:var(--success-light);border-radius:6px;display:flex;align-items:center;justify-content:space-between">
+      <div style="font-size:.9rem;color:var(--success)">
+        <strong>✓ 所有数据已标注完成</strong> — 可以提交给审核员审核
+      </div>
+      <button class="btn btn-success btn-sm" onclick="submitDatasetForReview()">📤 提交审核</button>
+    </div>
+    ` : ''}
+
+    ${canResubmitDataset ? `
+    <div style="margin-bottom:12px;padding:14px;background:var(--warning-light);border-radius:6px;display:flex;align-items:center;justify-content:space-between">
+      <div style="font-size:.9rem;color:var(--warning)">
+        <strong>⚠ 数据集已被退回</strong> — 修改后可以重新提交审核
+      </div>
+      <button class="btn btn-warning btn-sm" onclick="resubmitDatasetForReview()">📤 重新提交</button>
+    </div>
+    ` : ''}
+
+    ${isDatasetSubmitted && !isDatasetRejected ? `
+    <div style="margin-bottom:12px;padding:14px;background:var(--info-light);border-radius:6px">
+      <div style="font-size:.9rem;color:var(--info)">
+        <strong>🔒 此数据集已提交审核</strong> — 您无法再修改标注内容。
+        ${dataset.submitted_at ? `提交时间：${new Date(dataset.submitted_at).toLocaleString()}` : ''}
+      </div>
+    </div>
+    ` : ''}
+
+    ${showReAnnotateButton ? `
+    <div style="margin-bottom:12px;padding:14px;background:var(--warning-light);border-radius:6px;display:flex;align-items:center;justify-content:space-between">
+      <div style="font-size:.9rem;color:var(--warning)">
+        <strong>📋 此数据已${isItemAnnotated ? '标注完成' : '被拒绝'}</strong> — 如需修改请点击"重新标注"
+      </div>
+      <button class="btn btn-warning btn-sm" onclick="startReAnnotate()">✏️ 重新标注</button>
+    </div>
+    ` : ''}
+
+    ${isEditing ? `
+    <div style="margin-bottom:12px;padding:14px;background:var(--primary-light);border-radius:6px;display:flex;align-items:center;justify-content:space-between">
+      <div style="font-size:.9rem;color:var(--primary)">
+        <strong>✏️ 正在编辑模式</strong> — 您可以修改标注内容，修改完成后点击"保存标注"
+      </div>
+      <button class="btn btn-secondary btn-sm" onclick="cancelReAnnotate()">取消编辑</button>
+    </div>
+    ` : ''}
+
+    <div id="workflow-container"></div>
 
     <div id="annotate-body"></div>
   `;
 
-  renderAnnotateBody(item, project);
+  const workflowContainer = document.getElementById('workflow-container');
+  if (workflowContainer) {
+    workflowContainer.innerHTML = renderWorkflowIndicator(project.task_type, item);
+  }
+
+  const isAnnotationLocked = !isEditing && (isItemAnnotated || isItemSubmitted);
+  renderAnnotateBody(item, project, isAnnotationLocked);
 }
 
-function renderAnnotateBody(item, project) {
+window.startReAnnotate = function () {
+  _annotateState.isEditing = true;
+  renderAnnotateUI(document.getElementById('main-content'));
+};
+
+window.cancelReAnnotate = function () {
+  _annotateState.isEditing = false;
+  renderAnnotateUI(document.getElementById('main-content'));
+};
+
+window.submitDatasetForReview = async function () {
+  const confirmed = confirm('确定要将此数据集提交给审核员审核吗？\n提交后您将无法再修改标注内容。');
+  if (!confirmed) return;
+  
+  try {
+    await API.post(`/api/datasets/${_annotateState.datasetId}/submit-for-review`);
+    _annotateState.dataset.status = 'submitted';
+    showSubmitSuccessModal();
+  } catch (e) {
+    toast(e.message, 'error');
+  }
+};
+
+window.resubmitDatasetForReview = async function () {
+  const confirmed = confirm('确定要重新提交此数据集给审核员审核吗？');
+  if (!confirmed) return;
+  
+  try {
+    await API.post(`/api/datasets/${_annotateState.datasetId}/resubmit`);
+    _annotateState.dataset.status = 'submitted';
+    _annotateState.dataset.reject_reason = null;
+    showSubmitSuccessModal();
+  } catch (e) {
+    toast(e.message, 'error');
+  }
+};
+
+function showSubmitSuccessModal() {
+  const { dataset, project } = _annotateState;
+  openModal(`
+    <div style="text-align:center;padding:20px">
+      <div style="font-size:48px;margin-bottom:16px">🎉</div>
+      <div class="modal-title" style="margin-bottom:12px">标注完成！</div>
+      <p style="color:var(--gray-500);margin-bottom:20px">
+        数据集 <strong>"${escHtml(dataset.name)}"</strong> 已成功提交审核。
+      </p>
+      <div style="display:flex;gap:12px;justify-content:center">
+        <button class="btn btn-secondary" onclick="closeModalAndStay()">继续查看</button>
+        <button class="btn btn-primary" onclick="closeModalAndGoHome()">返回标注首页</button>
+      </div>
+    </div>
+  `);
+}
+
+window.closeModalAndStay = function () {
+  closeModal();
+  renderAnnotateUI(document.getElementById('main-content'));
+};
+
+window.closeModalAndGoHome = function () {
+  closeModal();
+  navigate('#/projects');
+};
+
+function renderAnnotateBody(item, project, isLocked = false) {
   const body = document.getElementById('annotate-body');
   const taskType = project.task_type;
+  const dataset = _annotateState.dataset;
+  const datasetStatus = dataset?.status || 'draft';
+  const isDatasetSubmitted = datasetStatus === 'submitted' || datasetStatus === 'reviewed';
 
   if (taskType === 'text_classification') {
-    renderClassificationAnnotation(body, item, project.labels);
+    renderClassificationAnnotation(body, item, project.labels, isDatasetSubmitted, isLocked);
   } else if (taskType === 'ner') {
-    renderNERAnnotation(body, item, project.labels);
+    renderNERAnnotation(body, item, project.labels, isDatasetSubmitted, isLocked);
   } else if (taskType === 'qa') {
-    renderQAAnnotation(body, item);
+    renderQAAnnotation(body, item, isDatasetSubmitted, isLocked);
   } else if (taskType === 'instruction_tuning') {
-    renderInstructionAnnotation(body, item);
+    renderInstructionAnnotation(body, item, isDatasetSubmitted, isLocked);
+  } else if (taskType === 'event_annotation') {
+    renderEventAnnotation(body, item, project, isDatasetSubmitted, isLocked);
   } else {
-    renderTextGenerationAnnotation(body, item);
+    renderTextGenerationAnnotation(body, item, isDatasetSubmitted, isLocked);
   }
 }
 
 /* ----- Text Classification ----- */
-function renderClassificationAnnotation(body, item, labels) {
+function renderClassificationAnnotation(body, item, labels, isDatasetSubmitted = false, isLocked = false) {
   const current = item.annotation?.label || null;
+  const isAnnotator = window.isAnnotator();
+  const isReviewer = window.isReviewer();
+  const isAdmin = window.isAdmin();
+  const isItemSubmitted = item.status === 'submitted' || item.status === 'reviewed' || item.status === 'rejected';
+  const isSubmitted = isDatasetSubmitted || isItemSubmitted;
+  const canAnnotate = isAnnotator && !isSubmitted && !isLocked;
+  const canReview = isReviewer && isSubmitted;
+  
   body.innerHTML = `
     <div class="annotation-layout">
       <div>
@@ -724,7 +3141,11 @@ function renderClassificationAnnotation(body, item, labels) {
           <div style="font-size:.85rem;font-weight:600;margin-bottom:12px">选择标签</div>
           <div class="label-grid" id="label-grid">
             ${labels.map(l => `
-              <button class="label-btn ${current===l?'selected':''}" onclick="selectLabel('${escHtml(l)}')">${escHtml(l)}</button>
+              <button class="label-btn ${current===l?'selected':''}" 
+                      onclick="${canAnnotate ? `selectLabel('${escHtml(l)}')` : ''}"
+                      ${!canAnnotate ? 'disabled style="opacity:.6;cursor:not-allowed"' : ''}>
+                ${escHtml(l)}
+              </button>
             `).join('')}
           </div>
         </div>
@@ -744,26 +3165,64 @@ function renderClassificationAnnotation(body, item, labels) {
           </div>
           <div class="form-group">
             <label>标注人</label>
-            <input type="text" id="annotator" placeholder="你的名字" value="${item.annotator || ''}">
+            <input type="text" id="annotator" placeholder="你的名字" value="${item.annotator || ''}"
+                   ${!canAnnotate ? 'disabled style="opacity:.6;cursor:not-allowed"' : ''}>
           </div>
           <div class="form-group">
             <label>备注（可选）</label>
-            <textarea id="annotation-note" placeholder="可选备注">${item.annotation?.note || ''}</textarea>
+            <textarea id="annotation-note" placeholder="可选备注"
+                      ${!canAnnotate ? 'disabled style="opacity:.6;cursor:not-allowed"' : ''}>${item.annotation?.note || ''}</textarea>
           </div>
         </div>
         <div style="display:flex;flex-direction:column;gap:8px">
+          ${canAnnotate ? `
           <button class="btn btn-primary" onclick="submitAnnotation('classification')">✓ 保存标注</button>
-          ${item.status==='annotated'||item.status==='reviewed'?`
+          ` : ''}
+          ${item.status==='annotated' && canAnnotate ? `
+          <button class="btn btn-warning" onclick="submitItemForReview()">📤 提交审核</button>
+          ` : ``}
+          ${canReview ? `
           <div style="display:flex;gap:8px">
             <button class="btn btn-success" style="flex:1" onclick="reviewItem(true)">✓ 通过</button>
             <button class="btn btn-danger" style="flex:1" onclick="reviewItem(false)">✗ 拒绝</button>
           </div>
-          `:``}
+          ` : ``}
+          ${!canAnnotate && !canReview && isSubmitted ? `
+          <div style="padding:12px;background:var(--info-light);border-radius:6px;font-size:.9rem;color:var(--info)">
+            此数据已${isDatasetSubmitted ? '提交审核' : item.status === 'submitted' ? '提交审核' : item.status === 'reviewed' ? '审核通过' : '已拒绝'}，您无权修改。
+          </div>
+          ` : ''}
         </div>
       </div>
     </div>
   `;
   window._selectedLabel = current;
+}
+
+function updateWorkflowDisplay() {
+  const { items, currentIndex, project } = _annotateState;
+  if (!items || !project) return;
+  
+  const item = items[currentIndex];
+  const currentState = getCurrentAnnotationState(project.task_type);
+  const isComplete = isAnnotationComplete(project.task_type, item, currentState);
+  
+  const workflowContainer = document.getElementById('workflow-container');
+  if (workflowContainer) {
+    workflowContainer.innerHTML = renderWorkflowIndicator(project.task_type, item);
+  }
+  
+  const nextBtn = document.querySelector('button[onclick="annotateNav(1)"]');
+  if (nextBtn) {
+    const canGoNext = isComplete || currentIndex >= items.length - 1;
+    if (canGoNext) {
+      nextBtn.disabled = false;
+      nextBtn.classList.remove('btn-disabled');
+    } else {
+      nextBtn.disabled = true;
+      nextBtn.classList.add('btn-disabled');
+    }
+  }
 }
 
 window.selectLabel = function (label) {
@@ -772,11 +3231,20 @@ window.selectLabel = function (label) {
   document.querySelectorAll('.label-btn').forEach(btn => {
     btn.classList.toggle('selected', btn.textContent === label);
   });
+  updateWorkflowDisplay();
 };
 
 /* ----- QA Annotation ----- */
-function renderQAAnnotation(body, item) {
+function renderQAAnnotation(body, item, isDatasetSubmitted = false, isLocked = false) {
   const ans = item.annotation?.answer || '';
+  const isAnnotator = window.isAnnotator();
+  const isReviewer = window.isReviewer();
+  const isAdmin = window.isAdmin();
+  const isItemSubmitted = item.status === 'submitted' || item.status === 'reviewed' || item.status === 'rejected';
+  const isSubmitted = isDatasetSubmitted || isItemSubmitted;
+  const canAnnotate = isAnnotator && !isSubmitted && !isLocked;
+  const canReview = isReviewer && isSubmitted;
+  
   body.innerHTML = `
     <div class="annotation-layout">
       <div>
@@ -794,22 +3262,52 @@ function renderQAAnnotation(body, item) {
           <div style="font-size:.85rem;font-weight:600;margin-bottom:12px">填写答案</div>
           <div class="form-group">
             <label>答案</label>
-            <textarea id="qa-answer" rows="4" placeholder="请根据上下文填写答案">${ans}</textarea>
+            <textarea id="qa-answer" rows="4" placeholder="请根据上下文填写答案"
+                      ${!canAnnotate ? 'disabled style="opacity:.6;cursor:not-allowed"' : ''}>${ans}</textarea>
           </div>
           <div class="form-group">
             <label>标注人</label>
-            <input type="text" id="annotator" placeholder="你的名字" value="${item.annotator || ''}">
+            <input type="text" id="annotator" placeholder="你的名字" value="${item.annotator || ''}"
+                   ${!canAnnotate ? 'disabled style="opacity:.6;cursor:not-allowed"' : ''}>
           </div>
         </div>
-        <button class="btn btn-primary" onclick="submitAnnotation('qa')">✓ 保存标注</button>
+        <div style="display:flex;flex-direction:column;gap:8px">
+          ${canAnnotate ? `
+          <button class="btn btn-primary" onclick="submitAnnotation('qa')">✓ 保存标注</button>
+          ` : ''}
+          ${canReview ? `
+          <div style="display:flex;gap:8px">
+            <button class="btn btn-success" style="flex:1" onclick="reviewItem(true)">✓ 通过</button>
+            <button class="btn btn-danger" style="flex:1" onclick="reviewItem(false)">✗ 拒绝</button>
+          </div>
+          ` : ``}
+          ${!canAnnotate && !canReview && isSubmitted ? `
+          <div style="padding:12px;background:var(--info-light);border-radius:6px;font-size:.9rem;color:var(--info)">
+            此数据已${isDatasetSubmitted ? '提交审核' : item.status === 'submitted' ? '提交审核' : item.status === 'reviewed' ? '审核通过' : '已拒绝'}，您无权修改。
+          </div>
+          ` : ''}
+        </div>
       </div>
     </div>
   `;
+  
+  const qaAnswer = document.getElementById('qa-answer');
+  if (qaAnswer && canAnnotate) {
+    qaAnswer.addEventListener('input', updateWorkflowDisplay);
+  }
 }
 
 /* ----- Instruction Tuning ----- */
-function renderInstructionAnnotation(body, item) {
+function renderInstructionAnnotation(body, item, isDatasetSubmitted = false, isLocked = false) {
   const output = item.annotation?.output || '';
+  const isAnnotator = window.isAnnotator();
+  const isReviewer = window.isReviewer();
+  const isAdmin = window.isAdmin();
+  const isItemSubmitted = item.status === 'submitted' || item.status === 'reviewed' || item.status === 'rejected';
+  const isSubmitted = isDatasetSubmitted || isItemSubmitted;
+  const canAnnotate = isAnnotator && !isSubmitted && !isLocked;
+  const canReview = isReviewer && isSubmitted;
+  
   body.innerHTML = `
     <div class="annotation-layout">
       <div>
@@ -829,22 +3327,52 @@ function renderInstructionAnnotation(body, item) {
           <div style="font-size:.85rem;font-weight:600;margin-bottom:12px">填写输出</div>
           <div class="form-group">
             <label>Output（预期输出）</label>
-            <textarea id="inst-output" rows="6" placeholder="请填写期望的模型输出">${output}</textarea>
+            <textarea id="inst-output" rows="6" placeholder="请填写期望的模型输出"
+                      ${!canAnnotate ? 'disabled style="opacity:.6;cursor:not-allowed"' : ''}>${output}</textarea>
           </div>
           <div class="form-group">
             <label>标注人</label>
-            <input type="text" id="annotator" placeholder="你的名字" value="${item.annotator || ''}">
+            <input type="text" id="annotator" placeholder="你的名字" value="${item.annotator || ''}"
+                   ${!canAnnotate ? 'disabled style="opacity:.6;cursor:not-allowed"' : ''}>
           </div>
         </div>
-        <button class="btn btn-primary" onclick="submitAnnotation('instruction')">✓ 保存标注</button>
+        <div style="display:flex;flex-direction:column;gap:8px">
+          ${canAnnotate ? `
+          <button class="btn btn-primary" onclick="submitAnnotation('instruction')">✓ 保存标注</button>
+          ` : ''}
+          ${canReview ? `
+          <div style="display:flex;gap:8px">
+            <button class="btn btn-success" style="flex:1" onclick="reviewItem(true)">✓ 通过</button>
+            <button class="btn btn-danger" style="flex:1" onclick="reviewItem(false)">✗ 拒绝</button>
+          </div>
+          ` : ``}
+          ${!canAnnotate && !canReview && isSubmitted ? `
+          <div style="padding:12px;background:var(--info-light);border-radius:6px;font-size:.9rem;color:var(--info)">
+            此数据已${isDatasetSubmitted ? '提交审核' : item.status === 'submitted' ? '提交审核' : item.status === 'reviewed' ? '审核通过' : '已拒绝'}，您无权修改。
+          </div>
+          ` : ''}
+        </div>
       </div>
     </div>
   `;
+  
+  const instOutput = document.getElementById('inst-output');
+  if (instOutput && canAnnotate) {
+    instOutput.addEventListener('input', updateWorkflowDisplay);
+  }
 }
 
 /* ----- Text Generation ----- */
-function renderTextGenerationAnnotation(body, item) {
+function renderTextGenerationAnnotation(body, item, isDatasetSubmitted = false, isLocked = false) {
   const output = item.annotation?.output || '';
+  const isAnnotator = window.isAnnotator();
+  const isReviewer = window.isReviewer();
+  const isAdmin = window.isAdmin();
+  const isItemSubmitted = item.status === 'submitted' || item.status === 'reviewed' || item.status === 'rejected';
+  const isSubmitted = isDatasetSubmitted || isItemSubmitted;
+  const canAnnotate = isAnnotator && !isSubmitted && !isLocked;
+  const canReview = isReviewer && isSubmitted;
+  
   body.innerHTML = `
     <div class="annotation-layout">
       <div>
@@ -858,31 +3386,61 @@ function renderTextGenerationAnnotation(body, item) {
           <div style="font-size:.85rem;font-weight:600;margin-bottom:12px">填写生成内容</div>
           <div class="form-group">
             <label>生成文本</label>
-            <textarea id="gen-output" rows="8" placeholder="请填写期望的生成文本">${output}</textarea>
+            <textarea id="gen-output" rows="8" placeholder="请填写期望的生成文本"
+                      ${!canAnnotate ? 'disabled style="opacity:.6;cursor:not-allowed"' : ''}>${output}</textarea>
           </div>
           <div class="form-group">
             <label>标注人</label>
-            <input type="text" id="annotator" placeholder="你的名字" value="${item.annotator || ''}">
+            <input type="text" id="annotator" placeholder="你的名字" value="${item.annotator || ''}"
+                   ${!canAnnotate ? 'disabled style="opacity:.6;cursor:not-allowed"' : ''}>
           </div>
         </div>
-        <button class="btn btn-primary" onclick="submitAnnotation('generation')">✓ 保存标注</button>
+        <div style="display:flex;flex-direction:column;gap:8px">
+          ${canAnnotate ? `
+          <button class="btn btn-primary" onclick="submitAnnotation('generation')">✓ 保存标注</button>
+          ` : ''}
+          ${canReview ? `
+          <div style="display:flex;gap:8px">
+            <button class="btn btn-success" style="flex:1" onclick="reviewItem(true)">✓ 通过</button>
+            <button class="btn btn-danger" style="flex:1" onclick="reviewItem(false)">✗ 拒绝</button>
+          </div>
+          ` : ``}
+          ${!canAnnotate && !canReview && isSubmitted ? `
+          <div style="padding:12px;background:var(--info-light);border-radius:6px;font-size:.9rem;color:var(--info)">
+            此数据已${isDatasetSubmitted ? '提交审核' : item.status === 'submitted' ? '提交审核' : item.status === 'reviewed' ? '审核通过' : '已拒绝'}，您无权修改。
+          </div>
+          ` : ''}
+        </div>
       </div>
     </div>
   `;
+  
+  const genOutput = document.getElementById('gen-output');
+  if (genOutput && canAnnotate) {
+    genOutput.addEventListener('input', updateWorkflowDisplay);
+  }
 }
 
 /* ----- NER Annotation ----- */
-function renderNERAnnotation(body, item, labels) {
+function renderNERAnnotation(body, item, labels, isDatasetSubmitted = false, isLocked = false) {
   const existing = item.annotation?.entities || [];
   window._nerEntities = [...existing];
   window._nerLabels = labels.length ? labels : ['人名', '地名', '机构名', '时间'];
+  
+  const isAnnotator = window.isAnnotator();
+  const isReviewer = window.isReviewer();
+  const isAdmin = window.isAdmin();
+  const isItemSubmitted = item.status === 'submitted' || item.status === 'reviewed' || item.status === 'rejected';
+  const isSubmitted = isDatasetSubmitted || isItemSubmitted;
+  const canAnnotate = isAnnotator && !isSubmitted && !isLocked;
+  const canReview = isReviewer && isSubmitted;
 
   body.innerHTML = `
     <div class="annotation-layout">
       <div>
         <div class="card" style="margin-bottom:16px">
           <div style="font-size:.8rem;color:var(--gray-500);margin-bottom:8px;font-weight:600">文本（选中文字后选择标签）</div>
-          <div class="annotation-content-card ner-text" id="ner-text-area" onmouseup="handleNERSelection()">${escHtml(item.content.text || '')}</div>
+          <div class="annotation-content-card ner-text" id="ner-text-area" ${canAnnotate ? 'onmouseup="handleNERSelection()"' : ''} style="${!canAnnotate ? 'opacity:.6;cursor:not-allowed;user-select:none' : ''}">${escHtml(item.content.text || '')}</div>
         </div>
         <div class="card">
           <div style="font-size:.85rem;font-weight:600;margin-bottom:8px">已标注实体</div>
@@ -894,18 +3452,36 @@ function renderNERAnnotation(body, item, labels) {
           <div style="font-size:.85rem;font-weight:600;margin-bottom:8px">实体类型</div>
           <div class="label-grid">
             ${window._nerLabels.map(l => `
-              <button class="label-btn" id="ner-label-${l}" onclick="selectNERLabel('${escHtml(l)}')">${escHtml(l)}</button>
+              <button class="label-btn" id="ner-label-${l}" 
+                      onclick="${canAnnotate ? `selectNERLabel('${escHtml(l)}')` : ''}"
+                      ${!canAnnotate ? 'disabled style="opacity:.6;cursor:not-allowed"' : ''}>${escHtml(l)}</button>
             `).join('')}
           </div>
-          <div style="font-size:.8rem;color:var(--gray-400);margin-top:8px">选中文字后点击标签</div>
+          <div style="font-size:.8rem;color:var(--gray-400);margin-top:8px">${canAnnotate ? '选中文字后点击标签' : '此数据已提交，无法修改'}</div>
         </div>
         <div class="card" style="margin-bottom:16px">
           <div class="form-group">
             <label>标注人</label>
-            <input type="text" id="annotator" placeholder="你的名字" value="${item.annotator || ''}">
+            <input type="text" id="annotator" placeholder="你的名字" value="${item.annotator || ''}"
+                   ${!canAnnotate ? 'disabled style="opacity:.6;cursor:not-allowed"' : ''}>
           </div>
         </div>
-        <button class="btn btn-primary" onclick="submitAnnotation('ner')">✓ 保存标注</button>
+        <div style="display:flex;flex-direction:column;gap:8px">
+          ${canAnnotate ? `
+          <button class="btn btn-primary" onclick="submitAnnotation('ner')">✓ 保存标注</button>
+          ` : ''}
+          ${canReview ? `
+          <div style="display:flex;gap:8px">
+            <button class="btn btn-success" style="flex:1" onclick="reviewItem(true)">✓ 通过</button>
+            <button class="btn btn-danger" style="flex:1" onclick="reviewItem(false)">✗ 拒绝</button>
+          </div>
+          ` : ``}
+          ${!canAnnotate && !canReview && isSubmitted ? `
+          <div style="padding:12px;background:var(--info-light);border-radius:6px;font-size:.9rem;color:var(--info)">
+            此数据已${isDatasetSubmitted ? '提交审核' : item.status === 'submitted' ? '提交审核' : item.status === 'reviewed' ? '审核通过' : '已拒绝'}，您无权修改。
+          </div>
+          ` : ''}
+        </div>
       </div>
     </div>
   `;
@@ -939,6 +3515,7 @@ window.selectNERLabel = function (label) {
         window._nerSelection = null;
         sel.removeAllRanges();
         renderNEREntities();
+        updateWorkflowDisplay();
       }
     }
   }
@@ -965,6 +3542,7 @@ function renderNEREntities() {
 window.removeNEREntity = function (idx) {
   window._nerEntities.splice(idx, 1);
   renderNEREntities();
+  updateWorkflowDisplay();
 };
 
 /* ----- Submit Annotation ----- */
@@ -1011,7 +3589,22 @@ window.submitAnnotation = async function (type) {
 };
 
 window.annotateNav = function (dir) {
-  _annotateState.currentIndex = Math.max(0, Math.min(_annotateState.items.length - 1, _annotateState.currentIndex + dir));
+  const { items, currentIndex, project } = _annotateState;
+  const item = items[currentIndex];
+  
+  if (dir > 0) {
+    const currentState = getCurrentAnnotationState(project.task_type);
+    const isComplete = isAnnotationComplete(project.task_type, item, currentState);
+    
+    if (!isComplete && currentIndex < items.length - 1) {
+      const workflow = ANNOTATION_WORKFLOWS[project.task_type];
+      const taskName = workflow ? workflow.name : '当前';
+      toast(`请先完成${taskName}后再继续下一条数据`, 'warning');
+      return;
+    }
+  }
+  
+  _annotateState.currentIndex = Math.max(0, Math.min(items.length - 1, currentIndex + dir));
   renderAnnotateUI(document.getElementById('main-content'));
 };
 
@@ -1021,6 +3614,16 @@ window.reviewItem = async function (approved) {
     await API.post(`/api/datasets/${_annotateState.datasetId}/items/${item.id}/review?approved=${approved}`);
     item.status = approved ? 'reviewed' : 'rejected';
     toast(approved ? '已通过审核' : '已拒绝', approved ? 'success' : 'error');
+    renderAnnotateUI(document.getElementById('main-content'));
+  } catch (e) { toast(e.message, 'error'); }
+};
+
+window.submitItemForReview = async function () {
+  const item = _annotateState.items[_annotateState.currentIndex];
+  try {
+    await API.post(`/api/datasets/${_annotateState.datasetId}/items/${item.id}/submit`);
+    item.status = 'submitted';
+    toast('已提交审核', 'success');
     renderAnnotateUI(document.getElementById('main-content'));
   } catch (e) { toast(e.message, 'error'); }
 };
@@ -1040,4 +3643,1975 @@ function itemSummary(content) {
   if (!content) return '';
   if (typeof content === 'string') return content.slice(0, 60);
   return (content.text || content.prompt || content.instruction || content.question || JSON.stringify(content)).slice(0, 60);
+}
+
+/* =====================================================================
+   Event Attribute Annotation
+   ===================================================================== */
+
+const EVENT_CATEGORIES = [
+  {
+    key: 'basic_info',
+    name: '基本信息类',
+    attributes: [
+      { key: 'event_id', name: '事件ID', type: 'text', description: '事件的唯一标识符' },
+      { key: 'event_title', name: '事件标题', type: 'text', description: '事件的简短标题', required: true },
+      { key: 'event_summary', name: '事件摘要', type: 'textarea', description: '事件的简要概述' },
+      { key: 'event_description', name: '事件描述', type: 'textarea', description: '事件的详细描述' },
+      { key: 'event_source', name: '事件来源', type: 'text', description: '事件信息的来源渠道' },
+      { key: 'event_language', name: '事件语言', type: 'text', description: '事件描述使用的语言' },
+    ]
+  },
+  {
+    key: 'time_info',
+    name: '时间属性类',
+    attributes: [
+      { key: 'occurrence_time', name: '发生时间', type: 'datetime-local', description: '事件发生的具体时间' },
+      { key: 'end_time', name: '结束时间', type: 'datetime-local', description: '事件结束的具体时间' },
+      { key: 'duration', name: '持续时长', type: 'text', description: '事件持续的时间长度' },
+      { key: 'time_precision', name: '时间精度', type: 'select', description: '时间信息的精确程度', options: ['精确时间', '小时级', '天级', '周级', '月级', '年级', '大致时间', '未知'] },
+      { key: 'timezone', name: '时区', type: 'text', description: '事件发生的时区' },
+      { key: 'time_uncertainty', name: '时间不确定性', type: 'checkbox', description: '时间信息是否存在不确定性' },
+      { key: 'periodicity', name: '周期性', type: 'text', description: '事件是否具有周期性' },
+      { key: 'time_relation', name: '时间相对关系', type: 'text', description: '与其他事件的时间关系' },
+    ]
+  },
+  {
+    key: 'location_info',
+    name: '地点属性类',
+    attributes: [
+      { key: 'occurrence_location', name: '发生地点', type: 'text', description: '事件发生的具体地点' },
+      { key: 'location_type', name: '地点类型', type: 'select', description: '地点的类型分类', options: ['建筑物', '街道', '区域', '城市', '省份', '国家', '大洲', '虚拟空间', '自然地点'] },
+      { key: 'geo_coordinates', name: '地理坐标', type: 'text', description: '地点的经纬度坐标 (格式: 经度,纬度)' },
+      { key: 'country_region', name: '国家/地区', type: 'text', description: '地点所属的国家或地区' },
+      { key: 'city_district', name: '城市/区县', type: 'text', description: '地点所属的城市或区县' },
+      { key: 'location_confidence', name: '地点置信度', type: 'number', description: '地点信息的置信程度 (0-1)' },
+      { key: 'location_hierarchy', name: '地点层级', type: 'text', description: '地点的层级结构 (用逗号分隔)' },
+    ]
+  },
+  {
+    key: 'participant_info',
+    name: '参与者属性类',
+    attributes: [
+      { key: 'primary_participants', name: '主要参与者', type: 'textarea', description: '事件的主要参与方' },
+      { key: 'secondary_participants', name: '次要参与者', type: 'textarea', description: '事件的次要参与方' },
+      { key: 'participant_types', name: '参与者类型', type: 'multiselect', description: '参与者的类型分类', options: ['个人', '组织', '政府机构', '公司企业', '群体', '未知'] },
+      { key: 'participant_count', name: '参与者数量', type: 'number', description: '参与事件的总人数' },
+      { key: 'participant_roles', name: '参与者角色', type: 'text', description: '参与者在事件中的角色' },
+      { key: 'organization_types', name: '组织类型', type: 'text', description: '参与组织的类型' },
+      { key: 'individual_identities', name: '个人身份', type: 'text', description: '参与个人的身份信息' },
+      { key: 'participant_relations', name: '参与者关系', type: 'textarea', description: '参与者之间的关系' },
+    ]
+  },
+  {
+    key: 'event_type_info',
+    name: '事件类型属性类',
+    attributes: [
+      { key: 'main_event_type', name: '主事件类型', type: 'select', description: '事件的主要类型分类', required: true, options: ['事故灾害', '犯罪事件', '商业事件', '政治事件', '社会事件', '体育事件', '娱乐事件', '科技事件', '医疗健康事件', '教育事件', '环境事件', '交通事件', '金融事件', '文化事件', '自然灾害'] },
+      { key: 'sub_event_type', name: '子事件类型', type: 'text', description: '事件的子类型细分' },
+      { key: 'event_domain', name: '事件领域', type: 'text', description: '事件所属的领域' },
+      { key: 'event_severity', name: '事件严重程度', type: 'select', description: '事件的严重程度等级', options: ['轻微', '一般', '中等', '严重', '极其严重'] },
+      { key: 'event_urgency', name: '事件紧急程度', type: 'select', description: '事件的紧急程度等级', options: ['低', '中', '高', '紧急'] },
+      { key: 'event_frequency', name: '事件频率', type: 'text', description: '事件发生的频率' },
+      { key: 'event_typicality', name: '事件典型性', type: 'text', description: '事件的典型程度' },
+    ]
+  },
+  {
+    key: 'causality_info',
+    name: '因果关系属性类',
+    attributes: [
+      { key: 'direct_causes', name: '直接原因', type: 'textarea', description: '导致事件发生的直接原因' },
+      { key: 'root_causes', name: '根本原因', type: 'textarea', description: '导致事件发生的根本原因' },
+      { key: 'triggering_factors', name: '触发因素', type: 'textarea', description: '触发事件的具体因素' },
+      { key: 'direct_results', name: '直接结果', type: 'textarea', description: '事件导致的直接结果' },
+      { key: 'indirect_results', name: '间接结果', type: 'textarea', description: '事件导致的间接结果' },
+      { key: 'causality_confidence', name: '因果置信度', type: 'number', description: '因果关系的置信程度 (0-1)' },
+    ]
+  },
+  {
+    key: 'sentiment_info',
+    name: '情感倾向属性类',
+    attributes: [
+      { key: 'overall_sentiment', name: '整体情感', type: 'select', description: '事件的整体情感倾向', options: ['正面', '负面', '中性', '混合'] },
+      { key: 'positive_sentiment_value', name: '正面情感值', type: 'number', description: '正面情感的量化值 (0-1)' },
+      { key: 'negative_sentiment_value', name: '负面情感值', type: 'number', description: '负面情感的量化值 (0-1)' },
+      { key: 'sentiment_intensity', name: '情感强度', type: 'number', description: '情感表达的强度 (0-1)' },
+      { key: 'sentiment_subject', name: '情感主体', type: 'text', description: '情感所指向的主体' },
+      { key: 'sentiment_dimensions', name: '情感维度', type: 'text', description: '情感的多维度分析 (用逗号分隔)' },
+    ]
+  },
+  {
+    key: 'source_info',
+    name: '来源可信度属性类',
+    attributes: [
+      { key: 'source_type', name: '来源类型', type: 'select', description: '信息来源的类型', options: ['官方媒体', '主流媒体', '社交媒体', '个人账号', '匿名来源', '专业媒体'] },
+      { key: 'source_authority', name: '来源权威性', type: 'text', description: '信息来源的权威程度' },
+      { key: 'information_accuracy', name: '信息准确性', type: 'number', description: '信息的准确程度 (0-1)' },
+      { key: 'information_timeliness', name: '信息时效性', type: 'text', description: '信息的时效程度' },
+      { key: 'information_completeness', name: '信息完整性', type: 'text', description: '信息的完整程度' },
+      { key: 'source_reliability_score', name: '来源可靠性评分', type: 'number', description: '信息来源的可靠性评分 (0-1)' },
+    ]
+  },
+  {
+    key: 'timeline_info',
+    name: '时间线属性类',
+    attributes: [
+      { key: 'event_stage', name: '事件阶段', type: 'select', description: '事件当前所处的阶段', options: ['筹备阶段', '发生阶段', '发展阶段', '高潮阶段', '解决阶段', '后续影响', '已结束', '进行中'] },
+      { key: 'key_time_points', name: '关键时间点', type: 'textarea', description: '事件发展中的关键时间点' },
+      { key: 'preceding_events', name: '前置事件', type: 'textarea', description: '在当前事件之前发生的相关事件' },
+      { key: 'subsequent_events', name: '后续事件', type: 'textarea', description: '在当前事件之后发生的相关事件' },
+      { key: 'parallel_events', name: '并行事件', type: 'textarea', description: '与当前事件同时发生的相关事件' },
+      { key: 'timeline_completeness', name: '时间线完整性', type: 'text', description: '事件时间线的完整程度' },
+    ]
+  },
+  {
+    key: 'context_info',
+    name: '上下文关联属性类',
+    attributes: [
+      { key: 'related_events', name: '相关事件', type: 'textarea', description: '与当前事件相关联的其他事件' },
+      { key: 'topic_tags', name: '主题标签', type: 'text', description: '事件的主题标签 (用逗号分隔)' },
+      { key: 'keywords', name: '关键词', type: 'text', description: '事件的关键词 (用逗号分隔)' },
+      { key: 'context_notes', name: '上下文备注', type: 'textarea', description: '关于事件上下文的额外备注' },
+    ]
+  },
+];
+
+let _eventAnnotationState = {
+  schema: null,
+  categories: [],
+  currentCategory: 0,
+  expandedCategories: new Set([0]),
+  data: {},
+  selectionAnnotations: [],
+  currentSelection: null,
+  highlightColors: {},
+  isSelectionMode: false,
+  targetAttribute: null,
+  canAnnotate: true,
+};
+
+async function renderEventAnnotation(body, item, project, isDatasetSubmitted = false, isLocked = false) {
+  _eventAnnotationState.data = {};
+  _eventAnnotationState.selectionAnnotations = [];
+  
+  const isAnnotator = window.isAnnotator();
+  const isReviewer = window.isReviewer();
+  const isAdmin = window.isAdmin();
+  const isItemSubmitted = item.status === 'submitted' || item.status === 'reviewed' || item.status === 'rejected';
+  const isSubmitted = isDatasetSubmitted || isItemSubmitted;
+  const canAnnotate = isAnnotator && !isSubmitted && !isLocked;
+  const canReview = isReviewer && isSubmitted;
+  
+  _eventAnnotationState.canAnnotate = canAnnotate;
+  
+  try {
+    const [schemaResult, categoriesResult, colorsResult, selectionResult] = await Promise.all([
+      API.get('/api/event-attributes/schema').catch(() => null),
+      API.get('/api/event-attributes/categories-with-attributes').catch(() => null),
+      API.get('/api/event-attributes/highlight-colors').catch(() => null),
+      API.get(`/api/event-attributes/selection-annotations/${item.id}`).catch(() => []),
+    ]);
+
+    if (schemaResult) {
+      _eventAnnotationState.schema = schemaResult;
+    }
+    if (categoriesResult) {
+      _eventAnnotationState.categories = categoriesResult;
+    }
+    if (colorsResult) {
+      _eventAnnotationState.highlightColors = colorsResult;
+    }
+    if (selectionResult && Array.isArray(selectionResult)) {
+      _eventAnnotationState.selectionAnnotations = selectionResult;
+    }
+
+    try {
+      const existingAnnotation = await API.get(`/api/event-attributes/get-complete-annotation/${item.id}`).catch(() => null);
+      if (existingAnnotation) {
+        _eventAnnotationState.data = { ...existingAnnotation };
+        if (existingAnnotation.selection_annotations) {
+          delete _eventAnnotationState.data.selection_annotations;
+        }
+      }
+    } catch (e) {
+      console.log('No existing event annotation found');
+    }
+  } catch (e) {
+    console.error('Error loading schema:', e);
+  }
+
+  const modeText = canAnnotate ? '✏️ 标注模式' : '✏️ 开启标注';
+  const modeBtnClass = _eventAnnotationState.isSelectionMode ? 'btn-primary' : 'btn-secondary';
+
+  body.innerHTML = `
+    <div class="event-annotation-container" id="event-annotation-root">
+      <div class="layout-split" style="display:grid;grid-template-columns:1fr 1fr;gap:16px;height:calc(100vh - 220px)">
+        <div class="card" style="display:flex;flex-direction:column;height:100%;overflow:hidden">
+          <div style="display:flex;align-items:center;justify-content:space-between;padding:12px 16px;border-bottom:1px solid var(--gray-200)">
+            <div style="font-size:.9rem;font-weight:600">📄 原文内容</div>
+            <div style="display:flex;gap:8px">
+              ${canAnnotate ? `
+              <div style="display:flex;align-items:center;gap:8px;margin-right:12px">
+                <span style="font-size:.8rem;color:var(--gray-500)">目标属性:</span>
+                <select id="quick-target-select" onchange="setQuickTarget(this.value)" style="width:auto;min-width:160px;font-size:.85rem" class="form-input">
+                  <option value="">选择目标属性</option>
+                  ${renderQuickTargetOptions()}
+                </select>
+              </div>
+              <button class="btn btn-sm ${modeBtnClass}" 
+                      id="selection-mode-btn" onclick="toggleSelectionMode()">
+                ${_eventAnnotationState.isSelectionMode ? modeText : '✏️ 开启标注'}
+              </button>
+              ` : `
+              <div style="padding:8px 12px;background:var(--info-light);border-radius:6px;font-size:.85rem;color:var(--info)">
+                ${isSubmitted ? '已提交审核，仅可查看' : '您没有标注权限'}
+              </div>
+              `}
+            </div>
+          </div>
+          <div id="text-content-area" style="flex:1;overflow-y:auto;padding:16px">
+            <div id="selectable-text" 
+                 class="annotation-content-card" 
+                 style="white-space:pre-wrap;line-height:1.8;${canAnnotate ? 'user-select:text' : 'user-select:none'};position:relative">
+              ${escHtml(item.content.text || item.content.prompt || JSON.stringify(item.content))}
+            </div>
+          </div>
+          ${canAnnotate ? `
+          <div id="selection-toolbar" style="display:none;padding:12px;border-top:1px solid var(--gray-200);background:var(--gray-50)">
+            <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
+              <div style="display:flex;align-items:center;gap:8px">
+                <span style="font-size:.85rem;font-weight:500">选中文本:</span>
+                <span id="selected-text-preview" style="font-size:.85rem;color:var(--gray-600);max-width:300px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></span>
+              </div>
+              <div style="display:flex;align-items:center;gap:8px;margin-left:auto">
+                <div style="display:flex;flex-direction:column;gap:4px">
+                  <label style="font-size:.8rem;color:var(--gray-500)">填充到:</label>
+                  <div style="display:flex;gap:8px">
+                    <select id="target-category-select" onchange="onTargetCategoryChange()">
+                      <option value="">选择分类</option>
+                      ${_eventAnnotationState.categories.map(cat => `
+                        <option value="${escHtml(cat.id)}">${cat.icon || ''} ${escHtml(cat.name)}</option>
+                      `).join('')}
+                    </select>
+                    <select id="target-attribute-select">
+                      <option value="">选择属性</option>
+                    </select>
+                  </div>
+                </div>
+                <button class="btn btn-sm btn-primary" onclick="confirmSelectionAnnotation()">✓ 确认填充</button>
+                <button class="btn btn-sm btn-secondary" onclick="cancelSelection()">✗ 取消</button>
+              </div>
+            </div>
+          </div>
+          ` : ''}
+        </div>
+
+        <div class="card" style="display:flex;flex-direction:column;height:100%;overflow:hidden">
+          <div style="padding:12px 16px;border-bottom:1px solid var(--gray-200)">
+            <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px">
+              <div style="font-size:.9rem;font-weight:600">📋 事件属性标注</div>
+              <div style="display:flex;gap:8px">
+                <button class="btn btn-sm btn-secondary" onclick="toggleAllCategories(true)">全部展开</button>
+                <button class="btn btn-sm btn-secondary" onclick="toggleAllCategories(false)">全部收起</button>
+              </div>
+            </div>
+          </div>
+          <div id="accordion-container" style="flex:1;overflow-y:auto;padding:16px">
+          </div>
+          <div style="padding:12px 16px;border-top:1px solid var(--gray-200);background:var(--gray-50)">
+            <div class="form-group" style="margin-bottom:12px">
+              <label style="font-size:.85rem">标注人</label>
+              <input type="text" id="event-annotator" placeholder="你的名字" value="${item.annotator || ''}" 
+                     style="height:36px;font-size:.9rem"
+                     ${!canAnnotate ? 'disabled style="opacity:.6;cursor:not-allowed"' : ''}>
+            </div>
+            <div style="display:flex;gap:8px">
+              ${canAnnotate ? `
+              <button class="btn btn-primary" style="flex:1" onclick="saveEventAnnotation()">✓ 保存标注</button>
+              <button class="btn btn-secondary" onclick="resetEventAnnotation()">↺ 重置</button>
+              ` : `
+              <div style="padding:12px;background:var(--info-light);border-radius:6px;font-size:.9rem;color:var(--info);flex:1;text-align:center">
+                ${isSubmitted ? '已提交审核，仅可查看' : '您没有标注权限'}
+              </div>
+              `}
+            </div>
+            ${item.status==='annotated' && canAnnotate ? `
+            <button class="btn btn-warning" style="width:100%;margin-top:8px" onclick="submitItemForReview()">📤 提交审核</button>
+            ` : ``}
+            ${canReview ? `
+            <div style="display:flex;gap:8px;margin-top:8px">
+              <button class="btn btn-success" style="flex:1" onclick="reviewEventItem(true)">✓ 通过</button>
+              <button class="btn btn-danger" style="flex:1" onclick="reviewEventItem(false)">✗ 拒绝</button>
+            </div>
+            ` : ``}
+          </div>
+        </div>
+      </div>
+    </div>
+  `;
+
+  setupSelectionEventListeners();
+  renderAccordionContent();
+  renderExistingSelectionAnnotations();
+}
+
+function renderQuickTargetOptions() {
+  const options = [];
+  _eventAnnotationState.categories.forEach(cat => {
+    cat.attributes.forEach(attr => {
+      if (attr.support_selection) {
+        options.push(`<option value="${cat.id}:${attr.id}">${cat.icon} ${cat.name} - ${attr.name}</option>`);
+      }
+    });
+  });
+  return options.join('');
+}
+
+window.setQuickTarget = function(value) {
+  if (value) {
+    const [catId, attrId] = value.split(':');
+    _eventAnnotationState.targetAttribute = { categoryId: catId, attributeId: attrId };
+    
+    if (!_eventAnnotationState.isSelectionMode) {
+      toggleSelectionMode();
+    }
+    
+    _eventAnnotationState.expandedCategories.add(_eventAnnotationState.categories.findIndex(c => c.id === catId));
+    renderAccordionContent();
+    toast(`目标已设为: ${_eventAnnotationState.categories.find(c => c.id === catId)?.name} - ${_eventAnnotationState.categories.find(c => c.id === catId)?.attributes.find(a => a.id === attrId)?.name}`, 'info');
+  } else {
+    _eventAnnotationState.targetAttribute = null;
+  }
+};
+
+function renderAccordionContent() {
+  const container = document.getElementById('accordion-container');
+  if (!container) return;
+
+  container.innerHTML = _eventAnnotationState.categories.map((category, catIndex) => {
+    const isExpanded = _eventAnnotationState.expandedCategories.has(catIndex);
+    const categoryData = _eventAnnotationState.data[category.id] || {};
+    const filledCount = Object.keys(categoryData).filter(k => categoryData[k] !== null && categoryData[k] !== undefined && categoryData[k] !== '').length;
+    const totalAttrs = category.attributes.length;
+
+    return `
+      <div class="accordion-item" data-category="${catIndex}">
+        <div class="accordion-header" onclick="toggleCategory(${catIndex})">
+          <div style="display:flex;align-items:center;gap:8px;flex:1">
+            <span class="accordion-icon" style="transition:transform .2s;display:inline-block;${isExpanded ? 'transform:rotate(90deg)' : ''}">▶</span>
+            <span>${category.icon || ''} ${escHtml(category.name)}</span>
+            ${filledCount > 0 ? `<span class="badge badge-primary" style="margin-left:8px;font-size:.7rem">${filledCount}/${totalAttrs}</span>` : ''}
+          </div>
+        </div>
+        <div class="accordion-content" style="display:${isExpanded ? 'block' : 'none'};padding:16px;background:var(--gray-50);border-radius:0 0 8px 8px">
+          ${renderCategoryAttributes(category, categoryData)}
+        </div>
+      </div>
+    `;
+  }).join('');
+}
+
+function renderCategoryAttributes(category, categoryData) {
+  return `
+    <div class="attribute-grid" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:12px">
+      ${category.attributes.map(attr => renderDynamicAttributeInput(category.id, attr, categoryData[attr.id])).join('')}
+    </div>
+  `;
+}
+
+window.toggleCategory = function(index) {
+  if (_eventAnnotationState.expandedCategories.has(index)) {
+    _eventAnnotationState.expandedCategories.delete(index);
+  } else {
+    _eventAnnotationState.expandedCategories.add(index);
+  }
+  renderAccordionContent();
+};
+
+window.toggleAllCategories = function(expand) {
+  if (expand) {
+    _eventAnnotationState.categories.forEach((_, i) => _eventAnnotationState.expandedCategories.add(i));
+  } else {
+    _eventAnnotationState.expandedCategories.clear();
+  }
+  renderAccordionContent();
+};
+
+function setupSelectionEventListeners() {
+  const textArea = document.getElementById('selectable-text');
+  if (!textArea) return;
+
+  document.addEventListener('mouseup', handleTextSelection);
+  document.addEventListener('mousedown', handleMouseDown);
+}
+
+function handleMouseDown(e) {
+  if (!_eventAnnotationState.isSelectionMode) return;
+  
+  const toolbar = document.getElementById('selection-toolbar');
+  const textArea = document.getElementById('selectable-text');
+  
+  if (toolbar && !toolbar.contains(e.target) && textArea && !textArea.contains(e.target)) {
+    cancelSelection();
+  }
+  
+  const highlightSpan = e.target.closest('.selection-highlight');
+  if (highlightSpan) {
+    e.preventDefault();
+    e.stopPropagation();
+    const annotationId = parseInt(highlightSpan.dataset.annotationId);
+    if (annotationId) {
+      showAnnotationDetail(annotationId);
+    }
+  }
+}
+
+function handleTextSelection(e) {
+  if (!_eventAnnotationState.isSelectionMode) return;
+  
+  const target = e.target;
+  if (target.closest('.selection-highlight')) {
+    return;
+  }
+  
+  const selection = window.getSelection();
+  if (!selection || selection.rangeCount === 0 || selection.isCollapsed) {
+    return;
+  }
+  
+  const selectedText = selection.toString().trim();
+  if (!selectedText || selectedText.length < 1) {
+    return;
+  }
+
+  const textArea = document.getElementById('selectable-text');
+  if (!textArea || !textArea.contains(selection.anchorNode)) {
+    return;
+  }
+
+  const range = selection.getRangeAt(0);
+  const startContainer = range.startContainer;
+  const endContainer = range.endContainer;
+  
+  if (startContainer.nodeType !== Node.TEXT_NODE || endContainer.nodeType !== Node.TEXT_NODE) {
+    return;
+  }
+  
+  const startOffset = calculateTextOffset(textArea, startContainer, range.startOffset);
+  const endOffset = calculateTextOffset(textArea, endContainer, range.endOffset);
+  
+  if (startOffset === -1 || endOffset === -1 || startOffset >= endOffset) {
+    return;
+  }
+
+  _eventAnnotationState.currentSelection = {
+    text: selectedText,
+    startOffset: startOffset,
+    endOffset: endOffset,
+    targetCategory: null,
+    targetAttribute: null,
+  };
+
+  if (_eventAnnotationState.targetAttribute) {
+    quickFillSelection(selectedText, startOffset, endOffset);
+  } else {
+    showSelectionToolbar(selectedText);
+  }
+}
+
+function calculateTextOffset(container, targetNode, nodeOffset) {
+  let offset = 0;
+  const walker = document.createTreeWalker(
+    container,
+    NodeFilter.SHOW_TEXT,
+    null,
+    false
+  );
+  
+  let node;
+  while ((node = walker.nextNode())) {
+    if (node === targetNode) {
+      return offset + nodeOffset;
+    }
+    offset += node.length;
+  }
+  
+  return -1;
+}
+
+async function quickFillSelection(selectedText, startOffset, endOffset) {
+  const { categoryId, attributeId } = _eventAnnotationState.targetAttribute;
+  const item = _annotateState.items[_annotateState.currentIndex];
+  
+  try {
+    const annotation = await API.post('/api/event-attributes/selection-annotations', {
+      data_item_id: item.id,
+      selected_text: selectedText,
+      start_offset: startOffset,
+      end_offset: endOffset,
+      selection_mode: 'custom',
+      target_category: categoryId,
+      target_attribute: attributeId || null,
+      highlight_color: _eventAnnotationState.highlightColors[categoryId] || '#4f46e5',
+      annotator: document.getElementById('event-annotator')?.value || 'anonymous',
+    });
+
+    _eventAnnotationState.selectionAnnotations.push(annotation);
+    
+    updateCategoryDataFromSelection(categoryId, attributeId, selectedText);
+    
+    cancelSelection();
+    renderExistingSelectionAnnotations();
+    
+    const catIndex = _eventAnnotationState.categories.findIndex(c => c.id === categoryId);
+    _eventAnnotationState.expandedCategories.add(catIndex);
+    renderAccordionContent();
+    
+    scrollToAttribute(categoryId, attributeId);
+    
+    const category = _eventAnnotationState.categories.find(c => c.id === categoryId);
+    const attr = category?.attributes.find(a => a.id === attributeId);
+    toast(`已填充 "${selectedText}" 到 ${category?.name} - ${attr?.name}`, 'success');
+  } catch (e) {
+    toast('填充失败: ' + e.message, 'error');
+    showSelectionToolbar(selectedText);
+  }
+}
+
+function scrollToAttribute(categoryId, attributeId, maxAttempts = 10) {
+  if (maxAttempts <= 0) return;
+  
+  const attrContainer = document.querySelector(`[data-category="${categoryId}"][data-attr="${attributeId}"]`);
+  if (attrContainer) {
+    attrContainer.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    attrContainer.style.transition = 'background-color 0.3s';
+    attrContainer.style.backgroundColor = 'var(--primary-light)';
+    setTimeout(() => {
+      attrContainer.style.backgroundColor = '';
+    }, 1500);
+  } else {
+    setTimeout(() => {
+      scrollToAttribute(categoryId, attributeId, maxAttempts - 1);
+    }, 100);
+  }
+}
+
+function showSelectionToolbar(selectedText) {
+  const toolbar = document.getElementById('selection-toolbar');
+  const preview = document.getElementById('selected-text-preview');
+  
+  if (toolbar) {
+    toolbar.style.display = 'block';
+  }
+  if (preview) {
+    preview.textContent = selectedText.length > 50 ? selectedText.substring(0, 50) + '...' : selectedText;
+  }
+}
+
+function onTargetCategoryChange() {
+  const categorySelect = document.getElementById('target-category-select');
+  const attributeSelect = document.getElementById('target-attribute-select');
+  
+  const categoryId = categorySelect.value;
+  if (!categoryId) {
+    attributeSelect.innerHTML = '<option value="">选择属性</option>';
+    return;
+  }
+
+  const category = _eventAnnotationState.categories.find(c => c.id === categoryId);
+  if (!category) {
+    attributeSelect.innerHTML = '<option value="">选择属性</option>';
+    return;
+  }
+
+  const selectableAttrs = category.attributes.filter(a => a.support_selection);
+  
+  attributeSelect.innerHTML = `
+    <option value="">选择属性</option>
+    ${selectableAttrs.map(attr => `
+      <option value="${escHtml(attr.id)}">${escHtml(attr.name)}</option>
+    `).join('')}
+  `;
+}
+
+async function confirmSelectionAnnotation() {
+  if (!_eventAnnotationState.currentSelection) {
+    toast('请先选中文本', 'warning');
+    return;
+  }
+
+  const categorySelect = document.getElementById('target-category-select');
+  const attributeSelect = document.getElementById('target-attribute-select');
+
+  const categoryId = categorySelect.value;
+  const attributeId = attributeSelect.value;
+
+  if (!categoryId) {
+    toast('请选择分类', 'warning');
+    return;
+  }
+
+  _eventAnnotationState.currentSelection.targetCategory = categoryId;
+  _eventAnnotationState.currentSelection.targetAttribute = attributeId;
+
+  const item = _annotateState.items[_annotateState.currentIndex];
+  
+  try {
+    const annotation = await API.post('/api/event-attributes/selection-annotations', {
+      data_item_id: item.id,
+      selected_text: _eventAnnotationState.currentSelection.text,
+      start_offset: _eventAnnotationState.currentSelection.startOffset,
+      end_offset: _eventAnnotationState.currentSelection.endOffset,
+      selection_mode: 'custom',
+      target_category: categoryId,
+      target_attribute: attributeId || null,
+      highlight_color: _eventAnnotationState.highlightColors[categoryId] || '#4f46e5',
+      annotator: document.getElementById('event-annotator')?.value || 'anonymous',
+    });
+
+    _eventAnnotationState.selectionAnnotations.push(annotation);
+    
+    updateCategoryDataFromSelection(categoryId, attributeId, _eventAnnotationState.currentSelection.text);
+    
+    cancelSelection();
+    renderExistingSelectionAnnotations();
+    
+    const catIndex = _eventAnnotationState.categories.findIndex(c => c.id === categoryId);
+    _eventAnnotationState.expandedCategories.add(catIndex);
+    renderAccordionContent();
+    
+    if (attributeId) {
+      scrollToAttribute(categoryId, attributeId);
+    }
+    
+    toast('划词标注已添加', 'success');
+  } catch (e) {
+    toast('添加标注失败: ' + e.message, 'error');
+  }
+}
+
+function updateCategoryDataFromSelection(categoryId, attributeId, text) {
+  if (!_eventAnnotationState.data[categoryId]) {
+    _eventAnnotationState.data[categoryId] = {};
+  }
+
+  const category = _eventAnnotationState.categories.find(c => c.id === categoryId);
+  if (!category || !attributeId) return;
+
+  const attribute = category.attributes.find(a => a.id === attributeId);
+  if (!attribute) return;
+
+  if (attribute.type === 'text' || attribute.type === 'textarea' || attribute.type === 'select') {
+    _eventAnnotationState.data[categoryId][attributeId] = text;
+  } else if (attribute.type === 'tag_select' && attribute.multi_select) {
+    if (!_eventAnnotationState.data[categoryId][attributeId]) {
+      _eventAnnotationState.data[categoryId][attributeId] = [];
+    }
+    if (!_eventAnnotationState.data[categoryId][attributeId].includes(text)) {
+      _eventAnnotationState.data[categoryId][attributeId].push(text);
+    }
+  }
+}
+
+function cancelSelection() {
+  _eventAnnotationState.currentSelection = null;
+  const toolbar = document.getElementById('selection-toolbar');
+  if (toolbar) {
+    toolbar.style.display = 'none';
+  }
+  
+  const categorySelect = document.getElementById('target-category-select');
+  const attributeSelect = document.getElementById('target-attribute-select');
+  if (categorySelect) categorySelect.value = '';
+  if (attributeSelect) attributeSelect.innerHTML = '<option value="">选择属性</option>';
+  
+  window.getSelection().removeAllRanges();
+}
+
+function toggleSelectionMode() {
+  _eventAnnotationState.isSelectionMode = !_eventAnnotationState.isSelectionMode;
+  
+  const btn = document.getElementById('selection-mode-btn');
+  const textArea = document.getElementById('selectable-text');
+  
+  if (btn) {
+    btn.className = `btn btn-sm ${_eventAnnotationState.isSelectionMode ? 'btn-primary' : 'btn-secondary'}`;
+    btn.textContent = _eventAnnotationState.isSelectionMode ? '✏️ 标注模式' : '✏️ 开启标注';
+  }
+  
+  if (textArea) {
+    textArea.style.cursor = _eventAnnotationState.isSelectionMode ? 'text' : 'default';
+  }
+  
+  if (!_eventAnnotationState.isSelectionMode) {
+    cancelSelection();
+  }
+}
+
+function renderExistingSelectionAnnotations() {
+  const container = document.getElementById('text-content-area');
+  if (!container) return;
+
+  const item = _annotateState.items[_annotateState.currentIndex];
+  const text = item.content.text || item.content.prompt || JSON.stringify(item.content);
+
+  let markedText = text;
+  const annotations = _eventAnnotationState.selectionAnnotations.slice().sort((a, b) => b.start_offset - a.start_offset);
+
+  annotations.forEach((annot, idx) => {
+    const category = _eventAnnotationState.categories.find(c => c.id === annot.target_category);
+    const color = annot.highlight_color || '#4f46e5';
+    const before = markedText.substring(0, annot.start_offset);
+    const selected = markedText.substring(annot.start_offset, annot.end_offset);
+    const after = markedText.substring(annot.end_offset);
+    
+    markedText = before + 
+      `<span class="selection-highlight" 
+             style="background-color:${color}20;border-bottom:2px solid ${color};padding:2px 0;border-radius:2px;cursor:pointer"
+             data-annotation-id="${annot.id}"
+             onclick="showAnnotationDetail(${annot.id})"
+             title="点击查看标注详情">${selected}</span>` + 
+      after;
+  });
+
+  const textArea = document.getElementById('selectable-text');
+  if (textArea) {
+    textArea.innerHTML = markedText;
+  }
+}
+
+function showAnnotationDetail(annotationId) {
+  const annotation = _eventAnnotationState.selectionAnnotations.find(a => a.id === annotationId);
+  if (!annotation) return;
+
+  const category = _eventAnnotationState.categories.find(c => c.id === annotation.target_category);
+  const attr = category?.attributes.find(a => a.id === annotation.target_attribute);
+
+  const modal = document.createElement('div');
+  modal.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.5);display:flex;align-items:center;justify-content:center;z-index:1000';
+  modal.innerHTML = `
+    <div class="card" style="width:450px;max-width:90vw;max-height:80vh;overflow:auto">
+      <div style="padding:16px;border-bottom:1px solid var(--gray-200);display:flex;align-items:center;justify-content:space-between">
+        <div style="font-weight:600">📝 标注详情</div>
+        <button onclick="this.closest('.card').parentElement.remove()" style="background:none;border:none;font-size:1.2rem;cursor:pointer">✕</button>
+      </div>
+      <div style="padding:16px">
+        <div class="form-group">
+          <label>选中文本</label>
+          <div class="annotation-content-card" style="background:var(--gray-50);padding:12px">
+            ${escHtml(annotation.selected_text)}
+          </div>
+        </div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
+          <div class="form-group">
+            <label>关联分类</label>
+            <div style="font-weight:500">${category ? category.icon + ' ' + category.name : '-'}</div>
+          </div>
+          <div class="form-group">
+            <label>关联属性</label>
+            <div style="font-weight:500">${attr ? attr.name : '-'}</div>
+          </div>
+        </div>
+        <div class="form-group">
+          <label>位置</label>
+          <div style="font-size:.9rem;color:var(--gray-600)">
+            偏移: ${annotation.start_offset} - ${annotation.end_offset}
+          </div>
+        </div>
+        ${annotation.notes ? `
+        <div class="form-group">
+          <label>备注</label>
+          <div class="annotation-content-card" style="background:var(--gray-50);padding:12px">
+            ${escHtml(annotation.notes)}
+          </div>
+        </div>
+        ` : ''}
+      </div>
+      <div style="padding:12px 16px;border-top:1px solid var(--gray-200);display:flex;gap:8px">
+        <button class="btn btn-danger" style="flex:1" onclick="deleteSelectionAnnotation(${annotation.id}, this)">删除标注</button>
+        <button class="btn btn-secondary" onclick="this.closest('.card').parentElement.remove()">关闭</button>
+      </div>
+    </div>
+  `;
+  
+  document.body.appendChild(modal);
+  modal.addEventListener('click', (e) => {
+    if (e.target === modal) modal.remove();
+  });
+}
+
+window.deleteSelectionAnnotation = async function(annotationId, btn) {
+  if (!confirm('确定要删除这个划词标注吗？')) return;
+  
+  try {
+    await API.delete(`/api/event-attributes/selection-annotations/${annotationId}`);
+    _eventAnnotationState.selectionAnnotations = _eventAnnotationState.selectionAnnotations.filter(a => a.id !== annotationId);
+    
+    const modal = btn.closest('[style*="position:fixed"]');
+    if (modal) modal.remove();
+    
+    renderExistingSelectionAnnotations();
+    toast('标注已删除', 'success');
+  } catch (e) {
+    toast('删除失败: ' + e.message, 'error');
+  }
+};
+
+function renderDynamicAttributeInput(categoryId, attr, value) {
+  const requiredMark = attr.required ? '<span style="color:var(--danger)">*</span>' : '';
+  const id = `attr-${categoryId}-${attr.id}`;
+  const supportSelection = attr.support_selection;
+  const canAnnotate = _eventAnnotationState.canAnnotate;
+  const disabledAttr = !canAnnotate ? 'disabled' : '';
+  const disabledStyle = !canAnnotate ? 'style="opacity:.6;cursor:not-allowed"' : '';
+
+  let inputHtml = '';
+
+  if (attr.type === 'text' || attr.type === 'string') {
+    inputHtml = `<input type="text" id="${id}" value="${escHtml(value || '')}" placeholder="请输入${attr.name}" 
+                    onchange="updateEventAttribute('${categoryId}', '${attr.id}', this.value)" class="form-input" ${disabledAttr}>`;
+  } else if (attr.type === 'textarea') {
+    inputHtml = `<textarea id="${id}" rows="3" placeholder="请输入${attr.name}" 
+                    onchange="updateEventAttribute('${categoryId}', '${attr.id}', this.value)" class="form-input" ${disabledAttr}>${escHtml(value || '')}</textarea>`;
+  } else if (attr.type === 'number' || attr.type === 'slider') {
+    if (attr.type === 'slider') {
+      inputHtml = `
+        <div style="display:flex;align-items:center;gap:12px">
+          <input type="range" id="${id}" min="${attr.min_value || 0}" max="${attr.max_value || 1}" step="${attr.step || 0.1}" 
+                 value="${value !== undefined && value !== null ? value : 0}"
+                 oninput="document.getElementById('${id}-value').textContent = this.value; updateEventAttribute('${categoryId}', '${attr.id}', parseFloat(this.value))"
+                 style="flex:1" ${disabledAttr}>
+          <span id="${id}-value" style="min-width:36px;text-align:center;font-weight:500">${value !== undefined && value !== null ? value : 0}</span>
+        </div>
+      `;
+    } else {
+      inputHtml = `<input type="number" id="${id}" value="${value !== undefined && value !== null ? value : ''}" step="0.01" 
+                      placeholder="请输入${attr.name}" 
+                      onchange="updateEventAttribute('${categoryId}', '${attr.id}', parseFloat(this.value) || null)" class="form-input" ${disabledAttr}>`;
+    }
+  } else if (attr.type === 'checkbox' || attr.type === 'boolean') {
+    inputHtml = `
+      <label style="display:flex;align-items:center;gap:8px;${!canAnnotate ? 'cursor:not-allowed;opacity:.6' : 'cursor:pointer'};padding:8px 12px;background:var(--gray-50);border-radius:6px">
+        <input type="checkbox" id="${id}" ${value ? 'checked' : ''} 
+               onchange="updateEventAttribute('${categoryId}', '${attr.id}', this.checked)" ${disabledAttr}>
+        <span style="font-weight:500">${value ? '已启用' : '未启用'}</span>
+      </label>
+    `;
+  } else if (attr.type === 'select') {
+    const options = attr.options || [];
+    inputHtml = `
+      <select id="${id}" onchange="updateEventAttribute('${categoryId}', '${attr.id}', this.value)" class="form-input" ${disabledAttr}>
+        <option value="">请选择${attr.name}</option>
+        ${options.map(opt => `
+          <option value="${escHtml(opt.value)}" ${value === opt.value ? 'selected' : ''}>${escHtml(opt.label)}</option>
+        `).join('')}
+      </select>
+    `;
+  } else if (attr.type === 'datetime' || attr.type === 'datetime-local') {
+    inputHtml = `<input type="datetime-local" id="${id}" value="${value || ''}" 
+                    onchange="updateEventAttribute('${categoryId}', '${attr.id}', this.value)" class="form-input" ${disabledAttr}>`;
+  } else if (attr.type === 'date') {
+    inputHtml = `<input type="date" id="${id}" value="${value || ''}" 
+                    onchange="updateEventAttribute('${categoryId}', '${attr.id}', this.value)" class="form-input" ${disabledAttr}>`;
+  } else if (attr.type === 'tag_select') {
+    const selectedValues = Array.isArray(value) ? value : [];
+    const options = attr.options || [];
+    const multi = attr.multi_select;
+    
+    if (multi) {
+      inputHtml = `
+        <div class="tag-select-container" id="${id}" data-category="${categoryId}" data-attr="${attr.id}" data-multi="true">
+          <div class="selected-tags" id="${id}-tags">
+            ${selectedValues.map(val => `
+              <span class="tag-chip" ${!canAnnotate ? 'style="opacity:.6"' : ''}>
+                ${escHtml(val)}
+                ${canAnnotate ? `<button type="button" onclick="removeTag('${id}', '${escHtml(val)}')">×</button>` : ''}
+              </span>
+            `).join('')}
+          </div>
+          ${canAnnotate ? `
+          <select class="form-input" style="margin-top:8px" onchange="addTagFromSelect('${id}', this.value); this.value=''">
+            <option value="">添加标签...</option>
+            ${options.filter(opt => !selectedValues.includes(opt.value)).map(opt => `
+              <option value="${escHtml(opt.value)}">${escHtml(opt.label)}</option>
+            `).join('')}
+            ${attr.allow_custom ? '<option value="_custom_">+ 自定义标签</option>' : ''}
+          </select>
+          ` : ''}
+        </div>
+      `;
+    } else {
+      inputHtml = `
+        <select id="${id}" onchange="updateEventAttribute('${categoryId}', '${attr.id}', this.value)" class="form-input" ${disabledAttr}>
+          <option value="">请选择${attr.name}</option>
+          ${options.map(opt => `
+            <option value="${escHtml(opt.value)}" ${value === opt.value ? 'selected' : ''}>${escHtml(opt.label)}</option>
+          `).join('')}
+        </select>
+      `;
+    }
+  } else if (attr.type === 'cascading_select') {
+    const cascadeLevels = attr.cascade_levels || [];
+    inputHtml = `
+      <div class="cascade-select-container" id="${id}" data-category="${categoryId}" data-attr="${attr.id}">
+        <div class="cascade-levels" style="display:flex;flex-direction:column;gap:8px">
+          ${cascadeLevels.map((level, idx) => `
+            <div class="cascade-level" data-level="${level.level}">
+              <label style="font-size:.8rem;color:var(--gray-500);margin-bottom:4px;display:block">${escHtml(level.name)}</label>
+              <select class="form-input cascade-select" 
+                      id="${id}-level-${level.level}"
+                      data-level="${level.level}"
+                      onchange="handleCascadeChange('${categoryId}', '${attr.id}', ${level.level}, this.value)"
+                      ${disabledAttr}>
+                <option value="">请选择${level.name}</option>
+                ${level.level === 1 ? (level.options || []).map(opt => `
+                  <option value="${escHtml(opt.value)}">${escHtml(opt.label)}</option>
+                `).join('') : ''}
+              </select>
+            </div>
+          `).join('')}
+        </div>
+      </div>
+    `;
+  } else if (attr.type === 'entity_list') {
+    const entities = Array.isArray(value) ? value : [];
+    const fields = attr.entity_fields || [];
+    
+    inputHtml = `
+      <div class="entity-list-container" id="${id}" data-category="${categoryId}" data-attr="${attr.id}">
+        <div class="entity-items" id="${id}-items">
+          ${entities.map((entity, idx) => `
+            <div class="entity-item" style="padding:12px;background:var(--gray-50);border-radius:6px;margin-bottom:8px;border:1px solid var(--gray-200)">
+              <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:8px">
+                <div style="flex:1">
+                  ${fields.map(field => `
+                    <div style="margin-bottom:6px">
+                      <div style="font-size:.75rem;color:var(--gray-500);margin-bottom:2px">${escHtml(field.name)}</div>
+                      <div style="font-size:.9rem">${entity[field.id] ? escHtml(entity[field.id]) : '-'}</div>
+                    </div>
+                  `).join('')}
+                </div>
+                ${canAnnotate ? `
+                <button type="button" class="btn btn-sm btn-secondary" 
+                        onclick="removeEntity('${id}', ${idx})" style="padding:4px 8px">✕</button>
+                ` : ''}
+              </div>
+            </div>
+          `).join('')}
+        </div>
+        ${canAnnotate ? `
+        <button type="button" class="btn btn-sm btn-secondary" style="width:100%;margin-top:8px"
+                onclick="openEntityModal('${id}', '${categoryId}', '${attr.id}', ${JSON.stringify(fields).replace(/"/g, '&quot;')})">
+          + 添加${attr.name}
+        </button>
+        ` : ''}
+      </div>
+    `;
+  } else {
+    inputHtml = `<input type="text" id="${id}" value="${escHtml(value || '')}" placeholder="请输入${attr.name}" 
+                    onchange="updateEventAttribute('${categoryId}', '${attr.id}', this.value)" class="form-input" ${disabledAttr}>`;
+  }
+
+  return `
+    <div class="form-group attribute-item" data-category="${categoryId}" data-attr="${attr.id}" style="padding:12px;background:var(--gray-50);border-radius:8px;border:1px solid var(--gray-100)">
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px">
+        <label style="margin-bottom:0;display:flex;align-items:center;gap:6px">
+          ${escHtml(attr.name)} ${requiredMark}
+          ${supportSelection ? '<span style="font-size:.7rem;background:var(--primary-light);color:var(--primary);padding:2px 6px;border-radius:4px">支持划词</span>' : ''}
+        </label>
+      </div>
+      ${inputHtml}
+      ${attr.description ? `<div style="font-size:.75rem;color:var(--gray-400);margin-top:6px">${escHtml(attr.description)}</div>` : ''}
+    </div>
+  `;
+}
+
+window.updateEventAttribute = function(categoryId, attributeId, value) {
+  if (!_eventAnnotationState.data[categoryId]) {
+    _eventAnnotationState.data[categoryId] = {};
+  }
+  _eventAnnotationState.data[categoryId][attributeId] = value;
+  updateWorkflowDisplay();
+};
+
+window.removeTag = function(containerId, value) {
+  const container = document.getElementById(containerId);
+  if (!container) return;
+  
+  const categoryId = container.dataset.category;
+  const attrId = container.dataset.attr;
+  
+  if (!_eventAnnotationState.data[categoryId]) {
+    _eventAnnotationState.data[categoryId] = {};
+  }
+  
+  let current = _eventAnnotationState.data[categoryId][attrId] || [];
+  if (!Array.isArray(current)) current = [];
+  
+  current = current.filter(v => v !== value);
+  _eventAnnotationState.data[categoryId][attrId] = current;
+  
+  renderAccordionContent();
+  updateWorkflowDisplay();
+};
+
+window.addTagFromSelect = function(containerId, value) {
+  if (!value || value === '_custom_') {
+    if (value === '_custom_') {
+      const customValue = prompt('请输入自定义标签:');
+      if (customValue && customValue.trim()) {
+        addTag(containerId, customValue.trim());
+      }
+    }
+    return;
+  }
+  addTag(containerId, value);
+};
+
+function addTag(containerId, value) {
+  const container = document.getElementById(containerId);
+  if (!container) return;
+  
+  const categoryId = container.dataset.category;
+  const attrId = container.dataset.attr;
+  
+  if (!_eventAnnotationState.data[categoryId]) {
+    _eventAnnotationState.data[categoryId] = {};
+  }
+  
+  let current = _eventAnnotationState.data[categoryId][attrId] || [];
+  if (!Array.isArray(current)) current = [];
+  
+  if (!current.includes(value)) {
+    current.push(value);
+    _eventAnnotationState.data[categoryId][attrId] = current;
+  }
+  
+  renderAccordionContent();
+  updateWorkflowDisplay();
+}
+
+window.handleCascadeChange = async function(categoryId, attrId, level, value) {
+  const container = document.getElementById(`attr-${categoryId}-${attrId}`);
+  if (!container) return;
+
+  const category = _eventAnnotationState.categories.find(c => c.id === categoryId);
+  const attr = category?.attributes.find(a => a.id === attrId);
+  
+  if (!attr || !attr.cascade_levels) return;
+
+  const nextLevel = level + 1;
+  const nextLevelSelect = document.getElementById(`attr-${categoryId}-${attrId}-level-${nextLevel}`);
+  
+  if (!nextLevelSelect || !value) {
+    if (nextLevelSelect) {
+      nextLevelSelect.innerHTML = '<option value="">请选择</option>';
+    }
+    updateEventAttribute(categoryId, attrId, null);
+    return;
+  }
+
+  try {
+    const options = await API.get(`/api/event-attributes/cascade-options/${categoryId}/${attrId}?level=${nextLevel}&parent_value=${encodeURIComponent(value)}`);
+    
+    nextLevelSelect.innerHTML = `
+      <option value="">请选择</option>
+      ${options.map(opt => `
+        <option value="${escHtml(opt.value)}">${escHtml(opt.label)}</option>
+      `).join('')}
+    `;
+
+    const allSelects = container.querySelectorAll('.cascade-select');
+    let finalValue = value;
+    allSelects.forEach(sel => {
+      if (sel.value && sel.dataset.level > level) {
+        finalValue = sel.value;
+      }
+    });
+    
+    updateEventAttribute(categoryId, attrId, finalValue);
+  } catch (e) {
+    console.error('Failed to load cascade options:', e);
+  }
+};
+
+let _entityModalData = {
+  containerId: null,
+  categoryId: null,
+  attrId: null,
+  fields: [],
+};
+
+window.openEntityModal = function(containerId, categoryId, attrId, fieldsJson) {
+  try {
+    const fields = typeof fieldsJson === 'string' ? JSON.parse(fieldsJson) : fieldsJson;
+    
+    _entityModalData = {
+      containerId,
+      categoryId,
+      attrId,
+      fields,
+    };
+
+    const modal = document.createElement('div');
+    modal.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.5);display:flex;align-items:center;justify-content:center;z-index:1000';
+    modal.innerHTML = `
+      <div class="card" style="width:500px;max-width:90vw;max-height:80vh;overflow:auto">
+        <div style="padding:16px;border-bottom:1px solid var(--gray-200);display:flex;align-items:center;justify-content:space-between">
+          <div style="font-weight:600">📝 添加实体</div>
+          <button onclick="closeEntityModal()" style="background:none;border:none;font-size:1.2rem;cursor:pointer">✕</button>
+        </div>
+        <div style="padding:16px">
+          ${fields.map(field => `
+            <div class="form-group">
+              <label>${escHtml(field.name)} ${field.required ? '<span style="color:var(--danger)">*</span>' : ''}</label>
+              ${renderEntityFieldInput(field)}
+            </div>
+          `).join('')}
+        </div>
+        <div style="padding:12px 16px;border-top:1px solid var(--gray-200);display:flex;gap:8px">
+          <button class="btn btn-primary" style="flex:1" onclick="saveEntity()">✓ 保存</button>
+          <button class="btn btn-secondary" onclick="closeEntityModal()">取消</button>
+        </div>
+      </div>
+    `;
+    
+    document.body.appendChild(modal);
+    modal.addEventListener('click', (e) => {
+      if (e.target === modal) closeEntityModal();
+    });
+  } catch (e) {
+    console.error('Error opening entity modal:', e);
+  }
+};
+
+function renderEntityFieldInput(field) {
+  const id = `entity-field-${field.id}`;
+  
+  if (field.type === 'textarea') {
+    return `<textarea id="${id}" rows="3" class="form-input" placeholder="请输入${field.name}"></textarea>`;
+  } else if (field.type === 'select' && field.options) {
+    return `
+      <select id="${id}" class="form-input">
+        <option value="">请选择${field.name}</option>
+        ${field.options.map(opt => `
+          <option value="${escHtml(opt.value)}">${escHtml(opt.label)}</option>
+        `).join('')}
+      </select>
+    `;
+  } else if (field.type === 'number') {
+    return `<input type="number" id="${id}" class="form-input" placeholder="请输入${field.name}">`;
+  } else if (field.type === 'datetime') {
+    return `<input type="datetime-local" id="${id}" class="form-input">`;
+  } else {
+    return `<input type="text" id="${id}" class="form-input" placeholder="请输入${field.name}">`;
+  }
+}
+
+window.saveEntity = function() {
+  const { containerId, categoryId, attrId, fields } = _entityModalData;
+  
+  const entity = {};
+  let hasError = false;
+  
+  for (const field of fields) {
+    const input = document.getElementById(`entity-field-${field.id}`);
+    const value = input?.value?.trim() || '';
+    
+    if (field.required && !value) {
+      toast(`${field.name} 为必填项`, 'warning');
+      hasError = true;
+      break;
+    }
+    
+    entity[field.id] = value || null;
+  }
+  
+  if (hasError) return;
+
+  if (!_eventAnnotationState.data[categoryId]) {
+    _eventAnnotationState.data[categoryId] = {};
+  }
+  
+  let entities = _eventAnnotationState.data[categoryId][attrId] || [];
+  if (!Array.isArray(entities)) entities = [];
+  
+  entities.push(entity);
+  _eventAnnotationState.data[categoryId][attrId] = entities;
+  
+  closeEntityModal();
+  renderAccordionContent();
+  toast('实体已添加', 'success');
+};
+
+window.closeEntityModal = function() {
+  const modals = document.querySelectorAll('[style*="position:fixed"]');
+  modals.forEach(m => {
+    if (m.querySelector('.entity-list-container') || m.querySelector('[id^="entity-field-"]')) {
+      m.remove();
+    }
+  });
+  _entityModalData = { containerId: null, categoryId: null, attrId: null, fields: [] };
+};
+
+window.removeEntity = function(containerId, index) {
+  const container = document.getElementById(containerId);
+  if (!container) return;
+  
+  const categoryId = container.dataset.category;
+  const attrId = container.dataset.attr;
+  
+  if (!_eventAnnotationState.data[categoryId] || !Array.isArray(_eventAnnotationState.data[categoryId][attrId])) {
+    return;
+  }
+  
+  _eventAnnotationState.data[categoryId][attrId].splice(index, 1);
+  renderAccordionContent();
+};
+
+window.saveEventAnnotation = async function () {
+  const item = _annotateState.items[_annotateState.currentIndex];
+  const annotator = document.getElementById('event-annotator')?.value.trim() || 'anonymous';
+
+  try {
+    const saveData = {};
+    for (const [catKey, catData] of Object.entries(_eventAnnotationState.data)) {
+      if (catData && Object.keys(catData).length > 0) {
+        saveData[catKey] = catData;
+      }
+    }
+
+    if (Object.keys(saveData).length > 0) {
+      await API.post(`/api/event-attributes/save-complete-annotation/${item.id}`, saveData, { annotator });
+    }
+
+    await API.post(
+      `/api/datasets/${_annotateState.datasetId}/items/${item.id}/annotate`,
+      { annotation: saveData, annotator }
+    );
+
+    toast('事件属性已保存', 'success');
+
+    const nextPending = _annotateState.items.findIndex((it, i) => i > _annotateState.currentIndex && it.status === 'pending');
+    if (nextPending !== -1) {
+      _annotateState.currentIndex = nextPending;
+    } else if (_annotateState.currentIndex < _annotateState.items.length - 1) {
+      _annotateState.currentIndex++;
+    }
+    renderAnnotateUI(document.getElementById('main-content'));
+  } catch (e) {
+    toast(e.message, 'error');
+  }
+};
+
+window.resetEventAnnotation = function () {
+  if (!confirm('确定要重置当前所有事件属性吗？')) return;
+  _eventAnnotationState.data = {};
+  _eventAnnotationState.selectionAnnotations = [];
+  _eventAnnotationState.currentCategory = 0;
+  renderAnnotateUI(document.getElementById('main-content'));
+  toast('已重置', 'info');
+};
+
+window.reviewEventItem = async function (approved) {
+  const item = _annotateState.items[_annotateState.currentIndex];
+  try {
+    await API.post(`/api/datasets/${_annotateState.datasetId}/items/${item.id}/review?approved=${approved}`);
+    item.status = approved ? 'reviewed' : 'rejected';
+    toast(approved ? '已通过审核' : '已拒绝', approved ? 'success' : 'error');
+    renderAnnotateUI(document.getElementById('main-content'));
+  } catch (e) {
+    toast(e.message, 'error');
+  }
+};
+
+
+const ERROR_TYPE_LABELS = {
+  missing_annotation: '标注缺失',
+  incorrect_label: '标签错误',
+  incomplete_annotation: '标注不完整',
+  inconsistent_annotation: '标注不一致',
+  boundary_error: '边界错误',
+  classification_error: '分类错误',
+  other_error: '其他错误'
+};
+
+let _analyticsCharts = {};
+
+register('#/analytics', renderAnalyticsPage);
+register('#/analytics/', renderAnalyticsPage);
+register('#/analytics-dataset', renderAnalyticsDatasetPage);
+
+async function renderAnalyticsPage() {
+  const main = document.getElementById('main-content');
+  main.innerHTML = `<div class="spinner" style="margin:60px auto;display:block"></div>`;
+
+  const datasets = await API.get('/api/datasets/all').catch(() => []);
+  const projects = await API.get('/api/projects').catch(() => []);
+  const projectsMap = {};
+  projects.forEach(p => { projectsMap[p.id] = p; });
+
+  const reviewedDatasets = datasets.filter(d => d.status === 'reviewed' || d.status === 'rejected');
+
+  main.innerHTML = `
+    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:24px">
+      <div>
+        <h1 style="font-size:1.5rem;font-weight:700">📊 数据分析中心</h1>
+        <p style="color:var(--gray-500);font-size:.9rem;margin-top:4px">查看审核统计、错误类型分析和标注一致性</p>
+      </div>
+    </div>
+
+    ${renderOverviewStats(datasets)}
+
+    <div class="card" style="margin-bottom:24px">
+      <div class="card-header">
+        <span class="card-title">📋 已审核数据集</span>
+        <span style="color:var(--gray-400);font-size:.85rem">${reviewedDatasets.length} 个数据集</span>
+      </div>
+      ${reviewedDatasets.length === 0 ? `
+        <div class="empty-state" style="padding:40px">
+          <p>暂无已审核的数据集</p>
+        </div>
+      ` : `
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>数据集名称</th>
+                <th>所属项目</th>
+                <th>数据条目</th>
+                <th>审核状态</th>
+                <th>审核进度</th>
+                <th>操作</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${reviewedDatasets.map(ds => {
+                const project = projectsMap[ds.project_id];
+                const total = ds.item_count || 0;
+                const reviewed = ds.reviewed_count || 0;
+                const progress = total > 0 ? Math.round((reviewed / total) * 100) : 0;
+                
+                return `
+                  <tr>
+                    <td style="font-weight:500">${escHtml(ds.name)}</td>
+                    <td>${project ? escHtml(project.name) : '-'}</td>
+                    <td>
+                      <div style="font-size:.9rem">
+                        <span style="color:var(--success)">${ds.approved_count || 0} 通过</span> / 
+                        <span style="color:var(--danger)">${ds.rejected_count || 0} 拒绝</span> / 
+                        <span>${total} 总数</span>
+                      </div>
+                    </td>
+                    <td><span class="badge ${DATASET_STATUS_BADGE[ds.status]}">${DATASET_STATUS_LABELS[ds.status]}</span></td>
+                    <td>
+                      <div style="display:flex;align-items:center;gap:8px">
+                        <div class="progress-bar" style="flex:1;height:8px">
+                          <div class="progress-fill" style="width:${progress}%;height:100%"></div>
+                        </div>
+                        <span style="font-size:.85rem;color:var(--gray-500)">${progress}%</span>
+                      </div>
+                    </td>
+                    <td>
+                      <button class="btn btn-sm btn-primary" onclick="navigate('#/analytics-dataset/${ds.id}')">📊 分析</button>
+                    </td>
+                  </tr>
+                `;
+              }).join('')}
+            </tbody>
+          </table>
+        </div>
+      `}
+    </div>
+  `;
+}
+
+function renderOverviewStats(datasets) {
+  const total = datasets.length;
+  const submitted = datasets.filter(d => d.status === 'submitted').length;
+  const reviewed = datasets.filter(d => d.status === 'reviewed').length;
+  const rejected = datasets.filter(d => d.status === 'rejected').length;
+
+  let totalItems = 0;
+  let totalApproved = 0;
+  let totalRejected = 0;
+  datasets.forEach(d => {
+    totalItems += d.item_count || 0;
+    totalApproved += d.approved_count || 0;
+    totalRejected += d.rejected_count || 0;
+  });
+
+  return `
+    <div class="grid grid-4" style="margin-bottom:24px">
+      <div class="stat-box">
+        <div class="stat-num">${total}</div>
+        <div class="stat-label">总数据集</div>
+      </div>
+      <div class="stat-box">
+        <div class="stat-num" style="color:var(--warning)">${submitted}</div>
+        <div class="stat-label">待审核</div>
+      </div>
+      <div class="stat-box">
+        <div class="stat-num" style="color:var(--success)">${reviewed}</div>
+        <div class="stat-label">已通过</div>
+      </div>
+      <div class="stat-box">
+        <div class="stat-num" style="color:var(--danger)">${rejected}</div>
+        <div class="stat-label">已退回</div>
+      </div>
+    </div>
+    <div class="grid grid-3" style="margin-bottom:24px">
+      <div class="stat-box">
+        <div class="stat-num" style="font-size:1.5rem">${totalItems}</div>
+        <div class="stat-label">总数据条目</div>
+      </div>
+      <div class="stat-box">
+        <div class="stat-num" style="font-size:1.5rem;color:var(--success)">${totalApproved}</div>
+        <div class="stat-label">已通过条目</div>
+      </div>
+      <div class="stat-box">
+        <div class="stat-num" style="font-size:1.5rem;color:var(--danger)">${totalRejected}</div>
+        <div class="stat-label">已拒绝条目</div>
+      </div>
+    </div>
+  `;
+}
+
+async function renderAnalyticsDatasetPage(hash) {
+  const datasetId = parseInt(hash.split('/')[2]);
+  const main = document.getElementById('main-content');
+  main.innerHTML = `<div class="spinner" style="margin:60px auto;display:block"></div>`;
+
+  const [dataset, errorStats, consistencyStats, reviewHistory] = await Promise.all([
+    API.get(`/api/datasets/${datasetId}`).catch(() => null),
+    API.get(`/api/datasets/${datasetId}/error-type-stats`).catch(() => null),
+    API.get(`/api/datasets/${datasetId}/annotation-consistency`).catch(() => null),
+    API.get(`/api/datasets/${datasetId}/review-history`).catch(() => null),
+  ]);
+
+  if (!dataset) {
+    main.innerHTML = '<div class="empty-state"><p>数据集不存在</p></div>';
+    return;
+  }
+
+  main.innerHTML = `
+    <div class="breadcrumb">
+      <a href="#/analytics">数据分析中心</a>
+      <span>›</span>
+      <span>${escHtml(dataset.name)}</span>
+    </div>
+
+    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:24px">
+      <div>
+        <h1 style="font-size:1.4rem;font-weight:700">📊 ${escHtml(dataset.name)} - 数据分析</h1>
+        <p style="color:var(--gray-500);font-size:.9rem;margin-top:4px">
+          状态: <span class="badge ${DATASET_STATUS_BADGE[dataset.status]}">${DATASET_STATUS_LABELS[dataset.status]}</span>
+          &nbsp;|&nbsp;
+          数据条目: ${dataset.item_count || 0}
+        </p>
+      </div>
+    </div>
+
+    ${renderDatasetOverviewStats(dataset)}
+
+    <div class="grid grid-2" style="margin-bottom:24px">
+      <div class="card">
+        <div class="card-header">
+          <span class="card-title">📈 错误类型统计</span>
+        </div>
+        <div style="height:300px;padding:16px">
+          <canvas id="error-type-chart"></canvas>
+        </div>
+        ${errorStats ? renderErrorTypeTable(errorStats) : ''}
+      </div>
+      <div class="card">
+        <div class="card-header">
+          <span class="card-title">📊 标注一致性分析</span>
+        </div>
+        <div style="height:300px;padding:16px">
+          <canvas id="consistency-chart"></canvas>
+        </div>
+        ${consistencyStats ? renderConsistencyTable(consistencyStats) : ''}
+      </div>
+    </div>
+
+    ${renderReviewHistory(reviewHistory)}
+
+    ${renderHeatmapSection(dataset)}
+  `;
+
+  setTimeout(() => {
+    renderErrorTypeChart(errorStats);
+    renderConsistencyChart(consistencyStats);
+  }, 100);
+}
+
+function renderDatasetOverviewStats(dataset) {
+  const total = dataset.item_count || 0;
+  const reviewed = dataset.reviewed_count || 0;
+  const approved = dataset.approved_count || 0;
+  const rejected = dataset.rejected_count || 0;
+  const pending = total - reviewed;
+  
+  const approvalRate = total > 0 ? Math.round((approved / total) * 100) : 0;
+  const rejectionRate = total > 0 ? Math.round((rejected / total) * 100) : 0;
+
+  return `
+    <div class="grid grid-4" style="margin-bottom:24px">
+      <div class="stat-box">
+        <div class="stat-num" style="font-size:1.5rem">${total}</div>
+        <div class="stat-label">总数据</div>
+      </div>
+      <div class="stat-box">
+        <div class="stat-num" style="font-size:1.5rem;color:var(--success)">${approved}</div>
+        <div class="stat-label">已通过 (${approvalRate}%)</div>
+      </div>
+      <div class="stat-box">
+        <div class="stat-num" style="font-size:1.5rem;color:var(--danger)">${rejected}</div>
+        <div class="stat-label">已拒绝 (${rejectionRate}%)</div>
+      </div>
+      <div class="stat-box">
+        <div class="stat-num" style="font-size:1.5rem;color:var(--gray-400)">${pending}</div>
+        <div class="stat-label">待审核</div>
+      </div>
+    </div>
+    ${dataset.required_review_levels && dataset.required_review_levels.length > 1 ? `
+    <div class="card" style="margin-bottom:24px;padding:16px">
+      <div style="font-weight:600;margin-bottom:12px">📋 多级审核进度</div>
+      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+        ${dataset.required_review_levels.map((level, idx) => {
+          const isCompleted = 
+            (level === 'first_review' && dataset.first_review_completed) ||
+            (level === 'second_review' && dataset.second_review_completed) ||
+            (level === 'final_review' && dataset.final_review_completed);
+          const isCurrent = dataset.current_review_level === level;
+          
+          let statusClass = 'badge-gray';
+          let statusIcon = '○';
+          if (isCompleted) {
+            statusClass = 'badge-success';
+            statusIcon = '✓';
+          } else if (isCurrent) {
+            statusClass = 'badge-warning';
+            statusIcon = '▶';
+          }
+          
+          return `
+            <div style="display:flex;align-items:center;gap:4px">
+              ${idx > 0 ? '<span style="color:var(--gray-400)">→</span>' : ''}
+              <span class="badge ${statusClass}">${statusIcon} ${REVIEW_LEVEL_LABELS[level] || level}</span>
+            </div>
+          `;
+        }).join('')}
+      </div>
+    </div>
+    ` : ''}
+  `;
+}
+
+function renderErrorTypeTable(errorStats) {
+  if (!errorStats || !errorStats.error_stats) return '';
+  
+  const stats = errorStats.error_stats;
+  const entries = Object.entries(stats).filter(([key, value]) => value.count > 0);
+  
+  if (entries.length === 0) {
+    return `
+      <div style="padding:16px;text-align:center;color:var(--gray-400)">
+        暂无错误类型统计数据
+      </div>
+    `;
+  }
+
+  return `
+    <div style="padding:0 16px 16px">
+      <div style="font-size:.85rem;font-weight:600;margin-bottom:8px">详细统计</div>
+      <div class="table-wrap" style="max-height:200px;overflow-y:auto">
+        <table style="font-size:.85rem">
+          <thead>
+            <tr>
+              <th>错误类型</th>
+              <th>数量</th>
+              <th>占比</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${entries.map(([key, value]) => `
+              <tr>
+                <td style="font-weight:500">${value.label || ERROR_TYPE_LABELS[key] || key}</td>
+                <td>${value.count}</td>
+                <td>
+                  <div style="display:flex;align-items:center;gap:8px">
+                    <div class="progress-bar" style="flex:1;height:6px">
+                      <div class="progress-fill" style="width:${value.percentage}%;height:100%"></div>
+                    </div>
+                    <span>${value.percentage}%</span>
+                  </div>
+                </td>
+              </tr>
+            `).join('')}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  `;
+}
+
+function renderConsistencyTable(consistencyStats) {
+  if (!consistencyStats || !consistencyStats.consistency_matrix) return '';
+  
+  const matrix = consistencyStats.consistency_matrix;
+  const entries = Object.entries(matrix);
+  
+  if (entries.length === 0) {
+    return `
+      <div style="padding:16px;text-align:center;color:var(--gray-400)">
+        暂无标注一致性分析数据（需要至少2级审核）
+      </div>
+    `;
+  }
+
+  return `
+    <div style="padding:0 16px 16px">
+      <div style="font-size:.85rem;font-weight:600;margin-bottom:8px">一致性详情</div>
+      <div style="font-size:.85rem;color:var(--gray-600);margin-bottom:8px">
+        整体一致性: <span style="font-weight:600;color:${consistencyStats.overall_consistency >= 80 ? 'var(--success)' : consistencyStats.overall_consistency >= 60 ? 'var(--warning)' : 'var(--danger)'}">${consistencyStats.overall_consistency}%</span>
+      </div>
+      <div class="table-wrap" style="max-height:200px;overflow-y:auto">
+        <table style="font-size:.85rem">
+          <thead>
+            <tr>
+              <th>对比级别</th>
+              <th>一致数量</th>
+              <th>不一致数量</th>
+              <th>一致率</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${entries.map(([key, value]) => {
+              const [level1, level2] = key.split('_vs_');
+              const label1 = REVIEW_LEVEL_LABELS[level1] || level1;
+              const label2 = REVIEW_LEVEL_LABELS[level2] || level2;
+              
+              return `
+                <tr>
+                  <td style="font-weight:500">${label1} vs ${label2}</td>
+                  <td style="color:var(--success)">${value.matches}</td>
+                  <td style="color:var(--danger)">${value.mismatches}</td>
+                  <td>
+                    <span class="badge ${value.consistency_rate >= 80 ? 'badge-success' : value.consistency_rate >= 60 ? 'badge-warning' : 'badge-danger'}">
+                      ${value.consistency_rate}%
+                    </span>
+                  </td>
+                </tr>
+              `;
+            }).join('')}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  `;
+}
+
+function renderReviewHistory(reviewHistory) {
+  if (!reviewHistory || !reviewHistory.review_history || reviewHistory.review_history.length === 0) {
+    return '';
+  }
+
+  const history = reviewHistory.review_history;
+
+  return `
+    <div class="card" style="margin-bottom:24px">
+      <div class="card-header">
+        <span class="card-title">📜 审核历史记录</span>
+        <span style="color:var(--gray-400);font-size:.85rem">${history.length} 条记录</span>
+      </div>
+      <div style="max-height:300px;overflow-y:auto">
+        ${history.map(record => `
+          <div style="padding:12px 16px;border-bottom:1px solid var(--gray-100);display:flex;align-items:flex-start;gap:12px">
+            <div style="width:12px;height:12px;border-radius:50%;margin-top:6px;flex-shrink:0;background:${record.approved ? 'var(--success)' : 'var(--danger)'}"></div>
+            <div style="flex:1">
+              <div style="display:flex;align-items:center;gap:8px;margin-bottom:4px">
+                <span class="badge ${record.approved ? 'badge-success' : 'badge-danger'}">
+                  ${record.approved ? '✓ 通过' : '✗ 拒绝'}
+                </span>
+                <span class="badge badge-info">${REVIEW_LEVEL_LABELS[record.review_level] || record.review_level}</span>
+                <span style="font-weight:500">${record.reviewer}</span>
+              </div>
+              ${record.data_item_id ? `<div style="font-size:.85rem;color:var(--gray-600);margin-bottom:4px">数据项 #${record.data_item_id}</div>` : ''}
+              ${record.reject_reason ? `<div style="font-size:.85rem;color:var(--danger);margin-bottom:4px">原因: ${escHtml(record.reject_reason)}</div>` : ''}
+              ${record.error_types && record.error_types.length > 0 ? `
+                <div style="font-size:.8rem;color:var(--gray-500);margin-bottom:4px">
+                  错误类型: ${record.error_types.map(t => ERROR_TYPE_LABELS[t] || t).join(', ')}
+                </div>
+              ` : ''}
+              ${record.review_comments ? `<div style="font-size:.85rem;color:var(--gray-600)">备注: ${escHtml(record.review_comments)}</div>` : ''}
+              <div style="font-size:.75rem;color:var(--gray-400);margin-top:4px">
+                ${new Date(record.created_at).toLocaleString('zh-CN')}
+              </div>
+            </div>
+          </div>
+        `).join('')}
+      </div>
+    </div>
+  `;
+}
+
+function renderHeatmapSection(dataset) {
+  if (!dataset || !dataset.required_review_levels || dataset.required_review_levels.length < 2) {
+    return '';
+  }
+
+  const levels = dataset.required_review_levels;
+
+  return `
+    <div class="card" style="margin-bottom:24px">
+      <div class="card-header">
+        <span class="card-title">🔥 标注一致性热力图</span>
+      </div>
+      <div style="padding:16px">
+        <div style="font-size:.85rem;color:var(--gray-500);margin-bottom:16px">
+          显示不同审核级别之间的标注一致性分布（示例数据，实际数据需要每条数据的详细对比）
+        </div>
+        <div style="width:100%;overflow-x:auto">
+          <table style="width:100%;border-collapse:collapse">
+            <thead>
+              <tr>
+                <th style="padding:8px;text-align:center;border:1px solid var(--gray-200);background:var(--gray-50)">
+                </th>
+                ${levels.map(level => `
+                  <th style="padding:8px;text-align:center;border:1px solid var(--gray-200);background:var(--gray-50)">
+                    ${REVIEW_LEVEL_LABELS[level] || level}
+                  </th>
+                `).join('')}
+              </tr>
+            </thead>
+            <tbody>
+              ${levels.map((level1, i) => `
+                <tr>
+                  <td style="padding:8px;text-align:center;border:1px solid var(--gray-200);background:var(--gray-50);font-weight:500">
+                    ${REVIEW_LEVEL_LABELS[level1] || level1}
+                  </td>
+                  ${levels.map((level2, j) => {
+                    const isSame = i === j;
+                    let bgColor = 'var(--gray-50)';
+                    let textColor = 'var(--gray-400)';
+                    let value = '-';
+                    
+                    if (!isSame) {
+                      value = 'N/A';
+                      bgColor = 'var(--gray-100)';
+                    }
+                    
+                    return `
+                      <td style="padding:16px;text-align:center;border:1px solid var(--gray-200);background:${bgColor};color:${textColor}">
+                        ${isSame ? '<span style="font-weight:600">100%</span>' : value}
+                      </td>
+                    `;
+                  }).join('')}
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+        </div>
+        <div style="display:flex;align-items:center;gap:16px;margin-top:16px;font-size:.8rem">
+          <div style="display:flex;align-items:center;gap:4px">
+            <div style="width:20px;height:20px;background:var(--success);border-radius:2px;opacity:0.3"></div>
+            <span>低一致性</span>
+          </div>
+          <div style="display:flex;align-items:center;gap:4px">
+            <div style="width:20px;height:20px;background:var(--success);border-radius:2px;opacity:0.6"></div>
+            <span>中一致性</span>
+          </div>
+          <div style="display:flex;align-items:center;gap:4px">
+            <div style="width:20px;height:20px;background:var(--success);border-radius:2px;opacity:1"></div>
+            <span>高一致性</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+function renderErrorTypeChart(errorStats) {
+  const canvas = document.getElementById('error-type-chart');
+  if (!canvas) return;
+
+  if (_analyticsCharts.errorType) {
+    _analyticsCharts.errorType.destroy();
+  }
+
+  if (!errorStats || !errorStats.error_stats) {
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#9ca3af';
+    ctx.font = '14px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('暂无错误类型统计数据', canvas.width / 2, canvas.height / 2);
+    return;
+  }
+
+  const stats = errorStats.error_stats;
+  const labels = [];
+  const data = [];
+  const colors = [];
+  
+  const colorPalette = [
+    '#ef4444', '#f97316', '#eab308', '#22c55e', 
+    '#14b8a6', '#3b82f6', '#8b5cf6', '#ec4899'
+  ];
+
+  Object.entries(stats).forEach(([key, value], index) => {
+    if (value.count > 0) {
+      labels.push(value.label || ERROR_TYPE_LABELS[key] || key);
+      data.push(value.count);
+      colors.push(colorPalette[index % colorPalette.length]);
+    }
+  });
+
+  if (labels.length === 0) {
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#9ca3af';
+    ctx.font = '14px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('暂无错误类型统计数据', canvas.width / 2, canvas.height / 2);
+    return;
+  }
+
+  const ctx = canvas.getContext('2d');
+  _analyticsCharts.errorType = new Chart(ctx, {
+    type: 'pie',
+    data: {
+      labels: labels,
+      datasets: [{
+        data: data,
+        backgroundColor: colors,
+        borderWidth: 2,
+        borderColor: '#ffffff'
+      }]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: {
+        legend: {
+          position: 'bottom',
+          labels: {
+            font: { size: 11 },
+            padding: 12
+          }
+        },
+        tooltip: {
+          callbacks: {
+            label: function(context) {
+              const total = context.dataset.data.reduce((a, b) => a + b, 0);
+              const percentage = Math.round((context.raw / total) * 100);
+              return `${context.label}: ${context.raw} (${percentage}%)`;
+            }
+          }
+        }
+      }
+    }
+  });
+}
+
+function renderConsistencyChart(consistencyStats) {
+  const canvas = document.getElementById('consistency-chart');
+  if (!canvas) return;
+
+  if (_analyticsCharts.consistency) {
+    _analyticsCharts.consistency.destroy();
+  }
+
+  if (!consistencyStats || !consistencyStats.consistency_matrix) {
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#9ca3af';
+    ctx.font = '14px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('需要至少2级审核才能显示一致性分析', canvas.width / 2, canvas.height / 2);
+    return;
+  }
+
+  const matrix = consistencyStats.consistency_matrix;
+  const entries = Object.entries(matrix);
+
+  if (entries.length === 0) {
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#9ca3af';
+    ctx.font = '14px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('需要至少2级审核才能显示一致性分析', canvas.width / 2, canvas.height / 2);
+    return;
+  }
+
+  const labels = [];
+  const consistencyData = [];
+  const mismatchData = [];
+
+  entries.forEach(([key, value]) => {
+    const [level1, level2] = key.split('_vs_');
+    const label1 = REVIEW_LEVEL_LABELS[level1] || level1;
+    const label2 = REVIEW_LEVEL_LABELS[level2] || level2;
+    labels.push(`${label1} vs ${label2}`);
+    consistencyData.push(value.consistency_rate);
+    mismatchData.push(100 - value.consistency_rate);
+  });
+
+  const ctx = canvas.getContext('2d');
+  _analyticsCharts.consistency = new Chart(ctx, {
+    type: 'bar',
+    data: {
+      labels: labels,
+      datasets: [
+        {
+          label: '一致 (%)',
+          data: consistencyData,
+          backgroundColor: '#22c55e',
+          borderWidth: 0
+        },
+        {
+          label: '不一致 (%)',
+          data: mismatchData,
+          backgroundColor: '#ef4444',
+          borderWidth: 0
+        }
+      ]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      scales: {
+        x: {
+          stacked: true,
+          ticks: { font: { size: 11 } }
+        },
+        y: {
+          stacked: true,
+          beginAtZero: true,
+          max: 100,
+          ticks: { 
+            font: { size: 11 },
+            callback: function(value) {
+              return value + '%';
+            }
+          }
+        }
+      },
+      plugins: {
+        legend: {
+          position: 'bottom',
+          labels: {
+            font: { size: 11 },
+            padding: 12
+          }
+        },
+        tooltip: {
+          callbacks: {
+            label: function(context) {
+              return `${context.dataset.label}: ${context.raw.toFixed(1)}%`;
+            }
+          }
+        }
+      }
+    }
+  });
 }
