@@ -1249,6 +1249,12 @@ const REVIEW_MODE_DESCRIPTIONS = {
   item_by_item: '需要逐条审核每条数据，最后统计结果'
 };
 
+const REVIEW_LEVEL_LABELS = {
+  first_review: '初审',
+  second_review: '复审',
+  final_review: '终审'
+};
+
 function getReviewModeLabel(mode) {
   return REVIEW_MODE_LABELS[mode] || '快速审核';
 }
@@ -4923,12 +4929,6 @@ window.reviewEventItem = async function (approved) {
   }
 };
 
-
-const REVIEW_LEVEL_LABELS = {
-  first_review: '初审',
-  second_review: '复审',
-  final_review: '终审'
-};
 
 const ERROR_TYPE_LABELS = {
   missing_annotation: '标注缺失',
