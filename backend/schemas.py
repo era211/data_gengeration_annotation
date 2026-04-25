@@ -204,6 +204,28 @@ class DatasetOut(BaseModel):
     created_at: datetime
     updated_at: datetime
     item_count: int = 0
+    pending_count: int = 0
+    annotated_count: int = 0
+    status: str = "draft"
+    submitted_at: Optional[datetime] = None
+    reviewer: Optional[str] = None
+    reject_reason: Optional[str] = None
+    review_mode: str = "quick"
+    review_completed: bool = False
+    reviewed_count: int = 0
+    approved_count: int = 0
+    rejected_count: int = 0
+    current_review_level: str = "first_review"
+    required_review_levels: list[str] = []
+    first_review_completed: bool = False
+    second_review_completed: bool = False
+    final_review_completed: bool = False
+    first_reviewer: Optional[str] = None
+    second_reviewer: Optional[str] = None
+    final_reviewer: Optional[str] = None
+    first_reviewed_at: Optional[datetime] = None
+    second_reviewed_at: Optional[datetime] = None
+    final_reviewed_at: Optional[datetime] = None
 
     model_config = {"from_attributes": True}
 

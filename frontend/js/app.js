@@ -37,19 +37,19 @@ window.isAnnotator = function() {
 window.isReviewer = function() {
   if (!_authState.isAuthenticated) return false;
   const role = _authState.currentUser?.role;
-  return role === 'reviewer' || role === 'first_reviewer' || role === 'second_reviewer' || role === 'admin';
+  return role === 'first_reviewer' || role === 'second_reviewer' || role === 'admin';
 };
 
 window.isFirstReviewer = function() {
   if (!_authState.isAuthenticated) return false;
   const role = _authState.currentUser?.role;
-  return role === 'first_reviewer' || role === 'reviewer' || role === 'admin';
+  return role === 'first_reviewer' || role === 'admin';
 };
 
 window.isSecondReviewer = function() {
   if (!_authState.isAuthenticated) return false;
   const role = _authState.currentUser?.role;
-  return role === 'second_reviewer' || role === 'reviewer' || role === 'admin';
+  return role === 'second_reviewer' || role === 'admin';
 };
 
 window.isAdmin = function() {
@@ -362,15 +362,15 @@ function renderRegisterPage(main) {
               <option value="annotator">标注员</option>
               <option value="first_reviewer">初审员</option>
               <option value="second_reviewer">复审员</option>
-              <option value="reviewer">通用审核员（可进行所有阶段审核）</option>
+              <option value="reviewer">通用审核员（需管理员分配任务）</option>
               <option value="admin">管理员</option>
             </select>
             <div style="font-size:.8rem;color:var(--gray-500);margin-top:4px">
               <strong>标注员:</strong> 进行数据标注和提交审核<br>
               <strong>初审员:</strong> 仅能进行第一阶段审核（初审）<br>
               <strong>复审员:</strong> 仅能进行第二阶段审核（复审）<br>
-              <strong>通用审核员:</strong> 可进行所有阶段的审核<br>
-              <strong>管理员:</strong> 全部权限（包括用户管理）
+              <strong>通用审核员:</strong> 需管理员分配审核任务后方可进行审核<br>
+              <strong>管理员:</strong> 全部权限（包括用户管理、审核任务分配、争议处理）
             </div>
           </div>
           <button type="submit" class="btn btn-primary" style="width:100%;margin-top:8px">注 册</button>
@@ -465,7 +465,12 @@ function renderLoginPage(main) {
           <div style="font-size:.8rem;color:var(--gray-600);line-height:1.6">
             <div><strong>管理员:</strong> admin / admin123</div>
             <div><strong>标注员:</strong> annotator / annotator123</div>
-            <div><strong>审核员:</strong> reviewer / reviewer123</div>
+            <div><strong>审核员(通用):</strong> reviewer / reviewer123</div>
+            <div style="margin-top:8px;padding-top:8px;border-top:1px solid var(--gray-200)">
+              <div style="font-weight:600;margin-bottom:4px">多级审核专用:</div>
+              <div><strong>初审员:</strong> first_reviewer / first123</div>
+              <div><strong>复审员:</strong> second_reviewer / second123</div>
+            </div>
           </div>
         </div>
       </div>
@@ -1301,12 +1306,16 @@ async function renderReviewDatasetPage(hash) {
     reviewStats,
   };
 
-  const status = dataset.status || 'draft';
+  const rawStatus = dataset.status;
+  const status = String(rawStatus || 'draft').toLowerCase();
   const isSubmitted = status === 'submitted';
   const isReviewed = status === 'reviewed';
   const isRejected = status === 'rejected';
-  const reviewMode = dataset.review_mode || 'quick';
-  const canChangeMode = isSubmitted && !dataset.review_completed;
+  const isDraft = status === 'draft';
+  
+  const reviewMode = String(dataset.review_mode || 'quick').toLowerCase();
+  const reviewCompleted = dataset.review_completed === true;
+  const canChangeMode = isSubmitted && !reviewCompleted;
   const isQuickMode = reviewMode === 'quick';
   const isItemByItemMode = reviewMode === 'item_by_item';
 
@@ -1335,7 +1344,17 @@ async function renderReviewDatasetPage(hash) {
       </div>
       <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
         <span class="badge ${statusBadge}">${statusLabel}</span>
+        ${canChangeMode ? `
+        <span class="badge ${isQuickMode ? 'badge-info' : 'badge-warning'}" 
+              style="cursor:pointer;padding:6px 12px;"
+              onclick="toggleReviewMode()"
+              title="点击切换审核模式">
+          ${getReviewModeLabel(reviewMode)}
+          <span style="font-size:.7rem;margin-left:4px">⚙️ 切换</span>
+        </span>
+        ` : `
         <span class="badge ${isQuickMode ? 'badge-info' : 'badge-warning'}">${getReviewModeLabel(reviewMode)}</span>
+        `}
         ${hasMultiLevelReview ? `<span class="badge badge-primary">${getReviewLevelLabel(currentReviewLevel)}</span>` : ''}
       </div>
     </div>
@@ -1349,57 +1368,134 @@ async function renderReviewDatasetPage(hash) {
     ` : ''}
 
     ${isSubmitted ? `
-    <div style="margin-bottom:16px;padding:14px;background:var(--warning-light);border-radius:6px">
+    <div style="margin-bottom:16px;padding:14px;background:var(--warning-light);border-radius:6px;border:1px solid var(--warning)">
       <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px">
-        <div style="font-size:.9rem;color:var(--warning)">
+        <div style="font-size:1rem;font-weight:600;color:var(--warning)">
           <strong>📤 此数据集已提交审核</strong>
         </div>
       </div>
       
       ${canChangeMode ? `
-      <div style="margin-bottom:12px;padding:12px;background:var(--gray-50);border-radius:6px">
-        <div style="font-size:.85rem;font-weight:600;margin-bottom:8px">选择审核模式：</div>
-        <div style="display:flex;gap:12px">
-          <label style="display:flex;align-items:center;gap:6px;cursor:pointer;padding:8px 12px;border-radius:6px;background:${isQuickMode ? 'var(--primary-light)' : 'white'};border:1px solid ${isQuickMode ? 'var(--primary)' : 'var(--gray-200)'}">
-            <input type="radio" name="review-mode" value="quick" ${isQuickMode ? 'checked' : ''} onchange="setReviewMode('quick')">
+      <div style="margin-bottom:14px;padding:14px;background:white;border-radius:6px;border:2px solid var(--primary)">
+        <div style="font-size:.9rem;font-weight:600;margin-bottom:10px;color:var(--primary)">
+          ⚙️ 第一步：选择审核模式
+        </div>
+        <div style="font-size:.8rem;color:var(--gray-500);margin-bottom:10px">
+          请选择以下两种审核模式之一，选择后系统会显示相应的审核操作按钮。
+        </div>
+        <div style="display:flex;gap:16px;flex-wrap:wrap">
+          <label style="display:flex;align-items:flex-start;gap:10px;cursor:pointer;padding:12px 16px;border-radius:8px;background:${isQuickMode ? 'var(--primary-light)' : 'white'};border:2px solid ${isQuickMode ? 'var(--primary)' : 'var(--gray-200)'};flex:1;min-width:200px">
+            <input type="radio" name="review-mode" value="quick" ${isQuickMode ? 'checked' : ''} onchange="setReviewMode('quick')" style="margin-top:3px">
             <div>
-              <div style="font-weight:600">快速审核</div>
-              <div style="font-size:.75rem;color:var(--gray-500)">对整个数据集快速通过/退回</div>
+              <div style="font-weight:600;font-size:.95rem;margin-bottom:4px">🚀 快速审核</div>
+              <div style="font-size:.8rem;color:var(--gray-500);line-height:1.4">
+                对整个数据集进行快速审核<br>
+                <span style="color:var(--success)">✓ 审核通过</span> 或 <span style="color:var(--danger)">✗ 退回修改</span>
+              </div>
             </div>
           </label>
-          <label style="display:flex;align-items:center;gap:6px;cursor:pointer;padding:8px 12px;border-radius:6px;background:${isItemByItemMode ? 'var(--primary-light)' : 'white'};border:1px solid ${isItemByItemMode ? 'var(--primary)' : 'var(--gray-200)'}">
-            <input type="radio" name="review-mode" value="item_by_item" ${isItemByItemMode ? 'checked' : ''} onchange="setReviewMode('item_by_item')">
+          <label style="display:flex;align-items:flex-start;gap:10px;cursor:pointer;padding:12px 16px;border-radius:8px;background:${isItemByItemMode ? 'var(--primary-light)' : 'white'};border:2px solid ${isItemByItemMode ? 'var(--primary)' : 'var(--gray-200)'};flex:1;min-width:200px">
+            <input type="radio" name="review-mode" value="item_by_item" ${isItemByItemMode ? 'checked' : ''} onchange="setReviewMode('item_by_item')" style="margin-top:3px">
             <div>
-              <div style="font-weight:600">逐条审核</div>
-              <div style="font-size:.75rem;color:var(--gray-500)">需要逐条审核每条数据，最后统计结果</div>
+              <div style="font-weight:600;font-size:.95rem;margin-bottom:4px">📝 逐条审核</div>
+              <div style="font-size:.8rem;color:var(--gray-500);line-height:1.4">
+                逐条审核每条数据<br>
+                每条数据可单独 <span style="color:var(--success)">✓ 通过</span> 或 <span style="color:var(--danger)">✗ 拒绝</span>
+              </div>
             </div>
           </label>
         </div>
       </div>
       ` : ''}
 
-      ${isQuickMode && !dataset.review_completed ? `
-      <div style="display:flex;gap:8px">
-        <button class="btn btn-success btn-sm" onclick="showApproveDatasetModal()">✓ 审核通过</button>
-        <button class="btn btn-danger btn-sm" onclick="showRejectDatasetModal()">✗ 退回修改</button>
+      ${!dataset.review_completed ? `
+      <div style="padding:14px;background:white;border-radius:6px;border:2px solid ${isQuickMode ? 'var(--info)' : 'var(--warning)'}">
+        <div style="font-size:.9rem;font-weight:600;margin-bottom:10px;color:${isQuickMode ? 'var(--info)' : 'var(--warning)'}">
+          ${isQuickMode ? '🚀 第二步：快速审核操作' : '📝 第二步：逐条审核操作'}
+        </div>
+        
+        ${isQuickMode ? `
+        <div style="font-size:.8rem;color:var(--gray-500);margin-bottom:10px">
+          快速审核模式：直接对整个数据集进行审核，所有数据将统一处理。
+        </div>
+        <div style="display:flex;gap:10px;flex-wrap:wrap">
+          <button class="btn btn-success" onclick="showApproveDatasetModal()">
+            <span style="font-size:1rem">✓</span> 审核通过
+          </button>
+          <button class="btn btn-danger" onclick="showRejectDatasetModal()">
+            <span style="font-size:1rem">✗</span> 退回修改
+          </button>
+        </div>
+        ` : ''}
+        
+        ${isItemByItemMode ? `
+        <div style="font-size:.8rem;color:var(--gray-500);margin-bottom:10px">
+          逐条审核模式：请在下方数据列表中点击每条数据进行审核。审核完成所有数据后，点击"完成审核"按钮。
+        </div>
+        <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
+          ${reviewStats && reviewStats.pending_review === 0 ? `
+          <button class="btn btn-primary" onclick="completeItemReview()">
+            <span style="font-size:1rem">✓</span> 完成审核
+          </button>
+          <span style="font-size:.85rem;color:var(--success)">
+            ✅ 所有数据已审核完成，点击"完成审核"提交结果
+          </span>
+          ` : `
+          <span style="font-size:.85rem;color:var(--warning)">
+            ⏳ 待审核: ${reviewStats?.pending_review || '?'} 条数据 &nbsp;|&nbsp; 
+            已审核: ${(reviewStats?.approved_count || 0) + (reviewStats?.rejected_count || 0)} 条
+          </span>
+          `}
+        </div>
+        ` : ''}
       </div>
       ` : ''}
       
-      ${isQuickMode && dataset.review_completed ? `
-      <div style="padding:12px;background:var(--info-light);border-radius:6px;font-size:.9rem;color:var(--info)">
+      ${dataset.review_completed ? `
+      <div style="padding:12px;background:var(--info-light);border-radius:6px;font-size:.9rem;color:var(--info);border:1px solid var(--info)">
         <strong>ℹ️ 此数据集已完成审核</strong> — 无法再进行审核操作。
       </div>
       ` : ''}
-
-      ${isItemByItemMode && !dataset.review_completed ? `
-      <div style="display:flex;gap:8px">
-        ${reviewStats && reviewStats.pending_review === 0 ? `
-        <button class="btn btn-primary btn-sm" onclick="completeItemReview()">✓ 完成审核</button>
-        ` : `
-        <span style="font-size:.85rem;color:var(--gray-500)">请逐条审核所有数据后完成审核</span>
-        `}
+    </div>
+    ` : ''}
+    
+    ${!isSubmitted ? `
+    <div style="margin-bottom:16px;padding:16px;background:var(--warning-light);border-radius:8px;border:2px solid var(--warning)">
+      <div style="font-size:1rem;font-weight:600;margin-bottom:10px;color:var(--warning)">
+        ⚠️ 数据集状态异常
       </div>
-      ` : ''}
+      <div style="font-size:.85rem;color:var(--gray-700);line-height:1.6">
+        <p style="margin:6px 0">
+          <strong>原始状态值：</strong><code style="background:var(--gray-100);padding:2px 6px;border-radius:4px">${typeof rawStatus === 'object' ? JSON.stringify(rawStatus) : String(rawStatus || 'undefined/null')}</code>
+        </p>
+        <p style="margin:6px 0">
+          <strong>处理后的状态：</strong><code style="background:var(--gray-100);padding:2px 6px;border-radius:4px">${status}</code>
+        </p>
+        <p style="margin:6px 0">
+          <strong>审核完成：</strong>${reviewCompleted ? '是' : '否'}
+        </p>
+        <p style="margin:6px 0">
+          <strong>审核模式：</strong>${getReviewModeLabel(reviewMode)} (${reviewMode})
+        </p>
+      </div>
+      <div style="margin-top:12px;padding-top:12px;border-top:1px solid var(--warning)">
+        <div style="font-size:.9rem;font-weight:600;margin-bottom:8px;color:var(--warning)">状态说明：</div>
+        ${isReviewed ? `
+        <p style="margin:4px 0;color:var(--success)">✅ 此数据集已审核通过，无法再进行审核操作。</p>
+        ` : ''}
+        ${isRejected ? `
+        <p style="margin:4px 0;color:var(--danger)">❌ 此数据集已被退回，需要标注员修改后重新提交。</p>
+        ` : ''}
+        ${isDraft ? `
+        <p style="margin:4px 0;color:var(--info)">📝 此数据集处于草稿状态，还未提交审核。</p>
+        ` : ''}
+        ${!isReviewed && !isRejected && !isDraft ? `
+        <p style="margin:4px 0;color:var(--danger)">❌ 状态值异常：无法识别的状态 "${status}"</p>
+        <p style="margin:4px 0;color:var(--gray-600);font-size:.8rem">
+          可能的原因：数据库中的枚举值有问题，或数据未正确初始化。
+        </p>
+        ` : ''}
+      </div>
     </div>
     ` : ''}
 
@@ -1582,11 +1678,11 @@ function renderReviewDetail() {
   const detailContainer = document.getElementById('review-detail');
   if (!detailContainer) return;
 
-  const status = dataset.status || 'draft';
+  const status = String(dataset.status || 'draft').toLowerCase();
   const isSubmitted = status === 'submitted';
-  const reviewMode = dataset.review_mode || 'quick';
+  const reviewMode = String(dataset.review_mode || 'quick').toLowerCase();
   const isItemByItemMode = reviewMode === 'item_by_item';
-  const reviewCompleted = dataset.review_completed;
+  const reviewCompleted = dataset.review_completed === true;
   const canReview = isSubmitted && !reviewCompleted;
   const canReviewItem = isItemByItemMode && canReview;
 
@@ -1846,6 +1942,13 @@ window.setReviewMode = async function (mode) {
   }
 };
 
+window.toggleReviewMode = function () {
+  const { dataset } = _reviewState;
+  const currentMode = dataset.review_mode || 'quick';
+  const newMode = currentMode === 'quick' ? 'item_by_item' : 'quick';
+  setReviewMode(newMode);
+};
+
 window.reviewCurrentItem = async function (approved) {
   const { items, currentIndex, datasetId, dataset } = _reviewState;
   const item = items[currentIndex];
@@ -1920,8 +2023,9 @@ window.doRejectCurrentItem = async function () {
 };
 
 async function doReviewCurrentItem(item, approved, rejectReason, errorTypes, reviewComments) {
-  const { datasetId, dataset } = _reviewState;
+  const { datasetId, dataset, items, currentIndex, reviewStats } = _reviewState;
   const hasMultiLevel = dataset?.required_review_levels && dataset.required_review_levels.length > 0;
+  const currentLevel = dataset?.current_review_level || 'first_review';
 
   try {
     let result;
@@ -1952,11 +2056,177 @@ async function doReviewCurrentItem(item, approved, rejectReason, errorTypes, rev
     }
     
     toast(approved ? '已通过审核' : '已拒绝', approved ? 'success' : 'error');
-    renderReviewDatasetPage(`#/review-dataset/${datasetId}`);
+    
+    const nextPendingIndex = items.findIndex((it, i) => i > currentIndex && it.status !== 'reviewed' && it.status !== 'rejected');
+    
+    if (nextPendingIndex !== -1) {
+      _reviewState.currentIndex = nextPendingIndex;
+      renderReviewDatasetPage(`#/review-dataset/${datasetId}`);
+      return;
+    }
+    
+    const allReviewed = items.every(it => it.status === 'reviewed' || it.status === 'rejected');
+    
+    if (allReviewed) {
+      if (hasMultiLevel) {
+        const levels = dataset.required_review_levels;
+        const currentLevelIndex = levels.indexOf(currentLevel);
+        const isLastLevel = currentLevelIndex === levels.length - 1;
+        
+        if (isLastLevel) {
+          window._pendingCompleteReview = { hasMultiLevel, currentLevel, isLastLevel: true };
+          showCompleteReviewModal('final');
+        } else {
+          const nextLevel = levels[currentLevelIndex + 1];
+          window._pendingCompleteReview = { hasMultiLevel, currentLevel, nextLevel, isLastLevel: false };
+          showCompleteReviewModal('to_next');
+        }
+      } else {
+        window._pendingCompleteReview = { hasMultiLevel: false, currentLevel: null, isLastLevel: true };
+        showCompleteReviewModal('simple');
+      }
+    } else {
+      if (currentIndex < items.length - 1) {
+        _reviewState.currentIndex = currentIndex + 1;
+      }
+      renderReviewDatasetPage(`#/review-dataset/${datasetId}`);
+    }
   } catch (e) {
     toast(e.message, 'error');
   }
 }
+
+function showCompleteReviewModal(type) {
+  const pending = window._pendingCompleteReview;
+  if (!pending) return;
+  
+  const { currentLevel, nextLevel, isLastLevel } = pending;
+  const { reviewStats, items } = _reviewState;
+  
+  const approvedCount = reviewStats?.approved_count || 0;
+  const rejectedCount = reviewStats?.rejected_count || 0;
+  const totalCount = items?.length || 0;
+  
+  let modalTitle = '';
+  let modalContent = '';
+  let confirmBtnText = '';
+  let confirmBtnClass = '';
+  
+  if (type === 'to_next') {
+    modalTitle = '初审完成，是否提交复审？';
+    modalContent = `
+      <div style="margin-bottom:16px">
+        <p style="font-weight:600;margin-bottom:8px">初审已完成！</p>
+        <div style="padding:12px;background:var(--gray-50);border-radius:6px;margin-bottom:12px">
+          <div style="display:flex;justify-content:space-between;margin-bottom:4px">
+            <span>已通过：</span><span style="font-weight:600;color:var(--success)">${approvedCount} 条</span>
+          </div>
+          <div style="display:flex;justify-content:space-between;margin-bottom:4px">
+            <span>已拒绝：</span><span style="font-weight:600;color:var(--danger)">${rejectedCount} 条</span>
+          </div>
+          <div style="display:flex;justify-content:space-between">
+            <span>总计：</span><span style="font-weight:600">${totalCount} 条</span>
+          </div>
+        </div>
+        <p style="font-size:.85rem;color:var(--gray-500);margin-top:8px">
+          确认后，将提交给 ${REVIEW_LEVEL_LABELS[nextLevel] || nextLevel} 审核员进行复审。
+        </p>
+      </div>
+    `;
+    confirmBtnText = '✓ 提交复审';
+    confirmBtnClass = 'btn-primary';
+  } else if (type === 'final') {
+    modalTitle = '审核完成确认';
+    modalContent = `
+      <div style="margin-bottom:16px">
+        <p style="font-weight:600;margin-bottom:8px">${REVIEW_LEVEL_LABELS[currentLevel] || currentLevel}已完成！</p>
+        <div style="padding:12px;background:var(--gray-50);border-radius:6px;margin-bottom:12px">
+          <div style="display:flex;justify-content:space-between;margin-bottom:4px">
+            <span>已通过：</span><span style="font-weight:600;color:var(--success)">${approvedCount} 条</span>
+          </div>
+          <div style="display:flex;justify-content:space-between;margin-bottom:4px">
+            <span>已拒绝：</span><span style="font-weight:600;color:var(--danger)">${rejectedCount} 条</span>
+          </div>
+          <div style="display:flex;justify-content:space-between">
+            <span>总计：</span><span style="font-weight:600">${totalCount} 条</span>
+          </div>
+        </div>
+        <p style="font-size:.85rem;color:var(--gray-500);margin-top:8px">
+          ${rejectedCount > 0 
+            ? '有拒绝的数据，确认后整个数据集将被退回修改。' 
+            : '确认后，数据集状态将变为"已审核通过"。'}
+        </p>
+      </div>
+    `;
+    confirmBtnText = '✓ 完成审核';
+    confirmBtnClass = rejectedCount > 0 ? 'btn-danger' : 'btn-success';
+  } else {
+    modalTitle = '审核完成确认';
+    modalContent = `
+      <div style="margin-bottom:16px">
+        <p style="font-weight:600;margin-bottom:8px">所有数据已审核完成！</p>
+        <div style="padding:12px;background:var(--gray-50);border-radius:6px;margin-bottom:12px">
+          <div style="display:flex;justify-content:space-between;margin-bottom:4px">
+            <span>已通过：</span><span style="font-weight:600;color:var(--success)">${approvedCount} 条</span>
+          </div>
+          <div style="display:flex;justify-content:space-between;margin-bottom:4px">
+            <span>已拒绝：</span><span style="font-weight:600;color:var(--danger)">${rejectedCount} 条</span>
+          </div>
+          <div style="display:flex;justify-content:space-between">
+            <span>总计：</span><span style="font-weight:600">${totalCount} 条</span>
+          </div>
+        </div>
+        <p style="font-size:.85rem;color:var(--gray-500);margin-top:8px">
+          ${rejectedCount > 0 
+            ? '有拒绝的数据，确认后整个数据集将被退回修改。' 
+            : '确认后，数据集状态将变为"已审核通过"。'}
+        </p>
+      </div>
+    `;
+    confirmBtnText = '✓ 完成审核';
+    confirmBtnClass = rejectedCount > 0 ? 'btn-danger' : 'btn-success';
+  }
+  
+  openModal(`
+    <div class="modal-title">${modalTitle}</div>
+    ${modalContent}
+    <div class="modal-footer">
+      <button class="btn btn-secondary" onclick="closeModal()">稍后再确认</button>
+      <button class="btn ${confirmBtnClass}" onclick="doCompleteItemReview()">${confirmBtnText}</button>
+    </div>
+  `);
+}
+
+window.doCompleteItemReview = async function () {
+  const pending = window._pendingCompleteReview;
+  if (!pending) return;
+  
+  const { hasMultiLevel } = pending;
+  const { datasetId } = _reviewState;
+  
+  try {
+    let result;
+    if (hasMultiLevel) {
+      result = await API.post(`/api/datasets/${datasetId}/complete-multi-level-review`);
+    } else {
+      result = await API.post(`/api/datasets/${datasetId}/complete-item-review`);
+    }
+    
+    closeModal();
+    window._pendingCompleteReview = null;
+    
+    if (hasMultiLevel && result.current_review_level && !result.review_completed) {
+      const currentLevel = _reviewState.dataset?.current_review_level || 'first_review';
+      toast(`已完成${REVIEW_LEVEL_LABELS[currentLevel] || currentLevel}，进入${REVIEW_LEVEL_LABELS[result.current_review_level] || result.current_review_level}`, 'success');
+      renderReviewDatasetPage(`#/review-dataset/${datasetId}`);
+    } else {
+      toast(`审核完成！状态: ${result.status === 'reviewed' ? '已通过' : '已退回'}`, 'success');
+      navigate('#/review');
+    }
+  } catch (e) {
+    toast(e.message, 'error');
+  }
+};
 
 window.showApproveDatasetModal = function () {
   const { datasetId } = _reviewState;

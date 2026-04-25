@@ -162,6 +162,18 @@ ERROR_TYPE_LABELS = {
 }
 
 
+class ReviewAssignmentMode(str, enum.Enum):
+    manual = "manual"
+    auto = "auto"
+
+
+class DisputeStatus(str, enum.Enum):
+    none = "none"
+    pending = "pending"
+    escalated = "escalated"
+    resolved = "resolved"
+
+
 class ReviewRecord(Base):
     __tablename__ = "review_records"
 
@@ -233,7 +245,7 @@ class Dataset(Base):
     rejected_count = Column(Integer, default=0)
     
     current_review_level = Column(SAEnum(ReviewLevel), default=ReviewLevel.first_review)
-    required_review_levels = Column(JSON, default=lambda: ["first_review", "second_review"])
+    required_review_levels = Column(JSON, default=list)
     first_review_completed = Column(Boolean, default=False)
     second_review_completed = Column(Boolean, default=False)
     final_review_completed = Column(Boolean, default=False)
@@ -243,6 +255,14 @@ class Dataset(Base):
     first_reviewed_at = Column(DateTime, nullable=True)
     second_reviewed_at = Column(DateTime, nullable=True)
     final_reviewed_at = Column(DateTime, nullable=True)
+    
+    review_assignment_mode = Column(SAEnum(ReviewAssignmentMode), default=ReviewAssignmentMode.manual)
+    assigned_first_reviewer = Column(String(100), nullable=True)
+    assigned_second_reviewer = Column(String(100), nullable=True)
+    assigned_final_reviewer = Column(String(100), nullable=True)
+    
+    has_disputes = Column(Boolean, default=False)
+    dispute_count = Column(Integer, default=0)
     
     created_at = Column(DateTime, default=lambda: datetime.utcnow())
     updated_at = Column(DateTime, default=lambda: datetime.utcnow(), onupdate=lambda: datetime.utcnow())
@@ -278,6 +298,13 @@ class DataItem(Base):
     second_reviewed_at = Column(DateTime, nullable=True)
     final_reviewed_at = Column(DateTime, nullable=True)
     error_types = Column(JSON, nullable=True)
+    
+    dispute_status = Column(SAEnum(DisputeStatus), default=DisputeStatus.none)
+    dispute_reason = Column(Text, nullable=True)
+    dispute_escalated_to = Column(SAEnum(ReviewLevel), nullable=True)
+    dispute_resolved_by = Column(String(100), nullable=True)
+    dispute_resolved_at = Column(DateTime, nullable=True)
+    dispute_resolution = Column(Text, nullable=True)
     
     created_at = Column(DateTime, default=lambda: datetime.utcnow())
     updated_at = Column(DateTime, default=lambda: datetime.utcnow(), onupdate=lambda: datetime.utcnow())

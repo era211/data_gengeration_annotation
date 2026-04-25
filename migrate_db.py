@@ -66,6 +66,12 @@ def migrate_database():
             ('first_reviewed_at', 'TIMESTAMP'),
             ('second_reviewed_at', 'TIMESTAMP'),
             ('final_reviewed_at', 'TIMESTAMP'),
+            ('review_assignment_mode', "TEXT DEFAULT 'manual'"),
+            ('assigned_first_reviewer', 'TEXT'),
+            ('assigned_second_reviewer', 'TEXT'),
+            ('assigned_final_reviewer', 'TEXT'),
+            ('has_disputes', 'INTEGER DEFAULT 0'),
+            ('dispute_count', 'INTEGER DEFAULT 0'),
         ]
         
         print("\nAdding new columns to datasets table...")
@@ -108,6 +114,12 @@ def migrate_database():
             ('second_reviewed_at', 'TIMESTAMP'),
             ('final_reviewed_at', 'TIMESTAMP'),
             ('error_types', 'TEXT'),
+            ('dispute_status', "TEXT DEFAULT 'none'"),
+            ('dispute_reason', 'TEXT'),
+            ('dispute_escalated_to', 'TEXT'),
+            ('dispute_resolved_by', 'TEXT'),
+            ('dispute_resolved_at', 'TIMESTAMP'),
+            ('dispute_resolution', 'TEXT'),
         ]
         
         print("\nAdding new columns to data_items table...")
@@ -199,6 +211,8 @@ if __name__ == "__main__":
     print("   - first_review_completed, second_review_completed, final_review_completed")
     print("   - first_reviewer, second_reviewer, final_reviewer")
     print("   - first_reviewed_at, second_reviewed_at, final_reviewed_at")
+    print("   - review_assignment_mode, assigned_first_reviewer, assigned_second_reviewer, assigned_final_reviewer")
+    print("   - has_disputes, dispute_count")
     print("\n2. New columns in data_items table:")
     print("   - reviewer, reviewed_at, review_comment")
     print("   - current_review_level")
@@ -207,6 +221,7 @@ if __name__ == "__main__":
     print("   - first_review_comment, second_review_comment, final_review_comment")
     print("   - first_reviewed_at, second_reviewed_at, final_reviewed_at")
     print("   - error_types")
+    print("   - dispute_status, dispute_reason, dispute_escalated_to, dispute_resolved_by, dispute_resolved_at, dispute_resolution")
     print("\n3. New table: review_records (for tracking all review actions)")
     print("\nWARNING: Please backup your database before proceeding!")
     print("\nDo you want to continue? (y/n)")

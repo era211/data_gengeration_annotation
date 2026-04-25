@@ -2,13 +2,13 @@
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
-from sqlalchemy import func
+from sqlalchemy import func, or_
 from datetime import datetime
 from typing import Optional, List
 from pydantic import BaseModel
-from backend.database import get_db, Project, Dataset, DataItem, AnnotationStatus, DatasetStatus, ReviewMode, ReviewLevel, ReviewRecord, ErrorType, ERROR_TYPE_LABELS
+from backend.database import get_db, Project, Dataset, DataItem, AnnotationStatus, DatasetStatus, ReviewMode, ReviewLevel, ReviewRecord, ErrorType, ERROR_TYPE_LABELS, ReviewAssignmentMode, DisputeStatus, User, UserRole
 from backend.schemas import DatasetCreate, DatasetUpdate, DatasetOut, DataItemCreate, DataItemOut, DataItemAnnotate
-from backend.routes.auth import get_current_annotator, get_current_reviewer, get_current_user, can_review_level
+from backend.routes.auth import get_current_annotator, get_current_reviewer, get_current_user, can_review_level, get_current_admin
 
 router = APIRouter(prefix="/api/datasets", tags=["datasets"])
 
@@ -526,6 +526,39 @@ def get_review_stats(
     
     total_items = db.query(DataItem).filter(DataItem.dataset_id == dataset_id).count()
     
+    has_multi_level = ds.required_review_levels and len(ds.required_review_levels) > 0
+    
+    reviewed_count = ds.reviewed_count or 0
+    approved_count = ds.approved_count or 0
+    rejected_count = ds.rejected_count or 0
+    
+    if has_multi_level and not ds.review_completed:
+        current_level = ds.current_review_level or ReviewLevel.first_review
+        
+        items = db.query(DataItem).filter(DataItem.dataset_id == dataset_id).all()
+        
+        reviewed_count = 0
+        rejected_count = 0
+        
+        for item in items:
+            item_status = None
+            if current_level == ReviewLevel.first_review:
+                item_status = item.first_review_status
+            elif current_level == ReviewLevel.second_review:
+                item_status = item.second_review_status
+            elif current_level == ReviewLevel.final_review:
+                item_status = item.final_review_status
+            
+            if item_status in [AnnotationStatus.reviewed, AnnotationStatus.rejected]:
+                reviewed_count += 1
+                if item_status == AnnotationStatus.rejected:
+                    rejected_count += 1
+        
+        approved_count = reviewed_count - rejected_count
+    
+    pending_review = total_items - reviewed_count
+    progress_pct = round((reviewed_count / total_items * 100) if total_items > 0 else 0, 2)
+    
     return {
         "dataset_id": dataset_id,
         "dataset_name": ds.name,
@@ -533,11 +566,11 @@ def get_review_stats(
         "review_mode": _get_enum_value(ds.review_mode, "quick"),
         "review_completed": ds.review_completed,
         "total_items": total_items,
-        "reviewed_count": ds.reviewed_count,
-        "approved_count": ds.approved_count,
-        "rejected_count": ds.rejected_count,
-        "pending_review": total_items - ds.reviewed_count,
-        "review_progress_pct": round((ds.reviewed_count / total_items * 100) if total_items > 0 else 0, 2)
+        "reviewed_count": reviewed_count,
+        "approved_count": approved_count,
+        "rejected_count": rejected_count,
+        "pending_review": pending_review,
+        "review_progress_pct": progress_pct
     }
 
 
@@ -823,6 +856,16 @@ def multi_level_review_item(
     if not item:
         raise HTTPException(status_code=404, detail="Item not found")
     
+    old_status = None
+    if current_level == ReviewLevel.first_review:
+        old_status = item.first_review_status
+    elif current_level == ReviewLevel.second_review:
+        old_status = item.second_review_status
+    elif current_level == ReviewLevel.final_review:
+        old_status = item.final_review_status
+    
+    was_reviewed = old_status in [AnnotationStatus.reviewed, AnnotationStatus.rejected]
+    
     review_record = ReviewRecord(
         dataset_id=dataset_id,
         data_item_id=item_id,
@@ -854,13 +897,24 @@ def multi_level_review_item(
     if request.error_types:
         item.error_types = request.error_types
     
+    if not was_reviewed:
+        ds.reviewed_count = (ds.reviewed_count or 0) + 1
+        if request.approved:
+            ds.approved_count = (ds.approved_count or 0) + 1
+        else:
+            ds.rejected_count = (ds.rejected_count or 0) + 1
+    
     db.commit()
+    db.refresh(ds)
     
     return {
         "item_id": item_id,
         "review_level": current_level.value,
         "approved": request.approved,
-        "status": "reviewed" if request.approved else "rejected"
+        "status": "reviewed" if request.approved else "rejected",
+        "reviewed_count": ds.reviewed_count,
+        "approved_count": ds.approved_count,
+        "rejected_count": ds.rejected_count
     }
 
 
@@ -1160,4 +1214,602 @@ def get_review_history(
         "dataset_name": ds.name,
         "review_history": history,
         "total_records": len(history)
+    }
+
+
+class ReviewAssignmentRequest(BaseModel):
+    review_level: str
+    reviewer_username: str
+
+
+class ReviewAssignmentModeUpdate(BaseModel):
+    mode: str
+
+
+class DisputeCreateRequest(BaseModel):
+    reason: str
+
+
+class DisputeResolveRequest(BaseModel):
+    resolution: str
+    approved: bool
+
+
+@router.get("/reviewers/available")
+def get_available_reviewers(
+    review_level: Optional[str] = None,
+    db: Session = Depends(get_db),
+    current_user: dict = Depends(get_current_admin)
+):
+    query = db.query(User).filter(User.is_active == True)
+    
+    if review_level == "first_review":
+        query = query.filter(
+            or_(
+                User.role == UserRole.first_reviewer,
+                User.role == UserRole.admin
+            )
+        )
+    elif review_level == "second_review":
+        query = query.filter(
+            or_(
+                User.role == UserRole.second_reviewer,
+                User.role == UserRole.admin
+            )
+        )
+    elif review_level == "final_review":
+        query = query.filter(User.role == UserRole.admin)
+    else:
+        query = query.filter(
+            or_(
+                User.role == UserRole.first_reviewer,
+                User.role == UserRole.second_reviewer,
+                User.role == UserRole.admin
+            )
+        )
+    
+    users = query.all()
+    
+    return {
+        "reviewers": [
+            {
+                "id": u.id,
+                "username": u.username,
+                "role": u.role.value,
+                "is_active": u.is_active
+            }
+            for u in users
+        ],
+        "total": len(users)
+    }
+
+
+@router.post("/{dataset_id}/set-assignment-mode")
+def set_review_assignment_mode(
+    dataset_id: int,
+    request: ReviewAssignmentModeUpdate,
+    db: Session = Depends(get_db),
+    current_user: dict = Depends(get_current_admin)
+):
+    ds = db.query(Dataset).filter(Dataset.id == dataset_id).first()
+    if not ds:
+        raise HTTPException(status_code=404, detail="Dataset not found")
+    
+    try:
+        mode = ReviewAssignmentMode(request.mode)
+    except ValueError:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Invalid assignment mode: {request.mode}. Valid modes: manual, auto"
+        )
+    
+    ds.review_assignment_mode = mode
+    db.commit()
+    db.refresh(ds)
+    
+    return {
+        "message": "Review assignment mode updated",
+        "dataset_id": dataset_id,
+        "assignment_mode": ds.review_assignment_mode.value
+    }
+
+
+@router.post("/{dataset_id}/assign-reviewer")
+def assign_reviewer(
+    dataset_id: int,
+    request: ReviewAssignmentRequest,
+    db: Session = Depends(get_db),
+    current_user: dict = Depends(get_current_admin)
+):
+    ds = db.query(Dataset).filter(Dataset.id == dataset_id).first()
+    if not ds:
+        raise HTTPException(status_code=404, detail="Dataset not found")
+    
+    if ds.status != DatasetStatus.submitted:
+        raise HTTPException(status_code=400, detail="Dataset is not submitted for review")
+    
+    valid_levels = ["first_review", "second_review", "final_review"]
+    if request.review_level not in valid_levels:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Invalid review level: {request.review_level}"
+        )
+    
+    reviewer = db.query(User).filter(
+        User.username == request.reviewer_username,
+        User.is_active == True
+    ).first()
+    
+    if not reviewer:
+        raise HTTPException(status_code=404, detail="Reviewer not found")
+    
+    if request.review_level == "first_review":
+        if reviewer.role not in [UserRole.first_reviewer, UserRole.admin]:
+            raise HTTPException(
+                status_code=400,
+                detail=f"User {reviewer.username} is not a first reviewer or admin"
+            )
+        ds.assigned_first_reviewer = reviewer.username
+    elif request.review_level == "second_review":
+        if reviewer.role not in [UserRole.second_reviewer, UserRole.admin]:
+            raise HTTPException(
+                status_code=400,
+                detail=f"User {reviewer.username} is not a second reviewer or admin"
+            )
+        ds.assigned_second_reviewer = reviewer.username
+    elif request.review_level == "final_review":
+        if reviewer.role != UserRole.admin:
+            raise HTTPException(
+                status_code=400,
+                detail=f"User {reviewer.username} is not an admin (required for final review)"
+            )
+        ds.assigned_final_reviewer = reviewer.username
+    
+    db.commit()
+    db.refresh(ds)
+    
+    return {
+        "message": f"Reviewer assigned for {request.review_level}",
+        "dataset_id": dataset_id,
+        "review_level": request.review_level,
+        "assigned_reviewer": reviewer.username
+    }
+
+
+@router.post("/{dataset_id}/auto-assign-reviewers")
+def auto_assign_reviewers(
+    dataset_id: int,
+    db: Session = Depends(get_db),
+    current_user: dict = Depends(get_current_admin)
+):
+    ds = db.query(Dataset).filter(Dataset.id == dataset_id).first()
+    if not ds:
+        raise HTTPException(status_code=404, detail="Dataset not found")
+    
+    if ds.status != DatasetStatus.submitted:
+        raise HTTPException(status_code=400, detail="Dataset is not submitted for review")
+    
+    if not ds.required_review_levels or len(ds.required_review_levels) == 0:
+        raise HTTPException(
+            status_code=400,
+            detail="No review levels configured for this dataset"
+        )
+    
+    assignments = {}
+    
+    for level in ds.required_review_levels:
+        if level == "first_review":
+            if ds.assigned_first_reviewer:
+                assignments[level] = {
+                    "already_assigned": True,
+                    "reviewer": ds.assigned_first_reviewer
+                }
+                continue
+            
+            first_reviewers = db.query(User).filter(
+                or_(
+                    User.role == UserRole.first_reviewer,
+                    User.role == UserRole.admin
+                ),
+                User.is_active == True
+            ).order_by(User.id).all()
+            
+            if len(first_reviewers) == 0:
+                raise HTTPException(
+                    status_code=400,
+                    detail="No available first reviewers for auto-assignment"
+                )
+            
+            assigned = first_reviewers[0]
+            ds.assigned_first_reviewer = assigned.username
+            assignments[level] = {
+                "assigned": True,
+                "reviewer": assigned.username
+            }
+        
+        elif level == "second_review":
+            if ds.assigned_second_reviewer:
+                assignments[level] = {
+                    "already_assigned": True,
+                    "reviewer": ds.assigned_second_reviewer
+                }
+                continue
+            
+            second_reviewers = db.query(User).filter(
+                or_(
+                    User.role == UserRole.second_reviewer,
+                    User.role == UserRole.admin
+                ),
+                User.is_active == True
+            ).order_by(User.id).all()
+            
+            available = [r for r in second_reviewers if r.username != ds.assigned_first_reviewer]
+            
+            if len(available) == 0:
+                raise HTTPException(
+                    status_code=400,
+                    detail="No available second reviewers for auto-assignment (must be different from first reviewer)"
+                )
+            
+            assigned = available[0]
+            ds.assigned_second_reviewer = assigned.username
+            assignments[level] = {
+                "assigned": True,
+                "reviewer": assigned.username
+            }
+        
+        elif level == "final_review":
+            if ds.assigned_final_reviewer:
+                assignments[level] = {
+                    "already_assigned": True,
+                    "reviewer": ds.assigned_final_reviewer
+                }
+                continue
+            
+            admins = db.query(User).filter(
+                User.role == UserRole.admin,
+                User.is_active == True
+            ).order_by(User.id).all()
+            
+            available = [
+                r for r in admins 
+                if r.username not in [ds.assigned_first_reviewer, ds.assigned_second_reviewer]
+            ]
+            
+            if len(available) == 0:
+                raise HTTPException(
+                    status_code=400,
+                    detail="No available admins for final review auto-assignment (must be different from other reviewers)"
+                )
+            
+            assigned = available[0]
+            ds.assigned_final_reviewer = assigned.username
+            assignments[level] = {
+                "assigned": True,
+                "reviewer": assigned.username
+            }
+    
+    ds.review_assignment_mode = ReviewAssignmentMode.auto
+    db.commit()
+    db.refresh(ds)
+    
+    return {
+        "message": "Auto-assignment completed",
+        "dataset_id": dataset_id,
+        "assignments": assignments,
+        "assigned_first_reviewer": ds.assigned_first_reviewer,
+        "assigned_second_reviewer": ds.assigned_second_reviewer,
+        "assigned_final_reviewer": ds.assigned_final_reviewer
+    }
+
+
+@router.get("/{dataset_id}/disputes")
+def get_dataset_disputes(
+    dataset_id: int,
+    status: Optional[str] = None,
+    db: Session = Depends(get_db),
+    current_user: dict = Depends(get_current_user)
+):
+    ds = db.query(Dataset).filter(Dataset.id == dataset_id).first()
+    if not ds:
+        raise HTTPException(status_code=404, detail="Dataset not found")
+    
+    query = db.query(DataItem).filter(
+        DataItem.dataset_id == dataset_id,
+        DataItem.dispute_status != DisputeStatus.none
+    )
+    
+    if status:
+        try:
+            dispute_status = DisputeStatus(status)
+            query = query.filter(DataItem.dispute_status == dispute_status)
+        except ValueError:
+            pass
+    
+    items = query.all()
+    
+    disputes = []
+    for item in items:
+        disputes.append({
+            "item_id": item.id,
+            "dataset_id": item.dataset_id,
+            "dispute_status": item.dispute_status.value if item.dispute_status else None,
+            "dispute_reason": item.dispute_reason,
+            "dispute_escalated_to": item.dispute_escalated_to.value if item.dispute_escalated_to else None,
+            "dispute_resolved_by": item.dispute_resolved_by,
+            "dispute_resolved_at": item.dispute_resolved_at.isoformat() if item.dispute_resolved_at else None,
+            "dispute_resolution": item.dispute_resolution,
+            "first_review_status": item.first_review_status.value if item.first_review_status else None,
+            "second_review_status": item.second_review_status.value if item.second_review_status else None,
+            "final_review_status": item.final_review_status.value if item.final_review_status else None
+        })
+    
+    return {
+        "dataset_id": dataset_id,
+        "dataset_name": ds.name,
+        "total_disputes": len(disputes),
+        "disputes": disputes
+    }
+
+
+@router.post("/{dataset_id}/items/{item_id}/raise-dispute")
+def raise_dispute(
+    dataset_id: int,
+    item_id: int,
+    request: DisputeCreateRequest,
+    db: Session = Depends(get_db),
+    current_user: dict = Depends(get_current_reviewer)
+):
+    ds = db.query(Dataset).filter(Dataset.id == dataset_id).first()
+    if not ds:
+        raise HTTPException(status_code=404, detail="Dataset not found")
+    
+    item = db.query(DataItem).filter(
+        DataItem.id == item_id,
+        DataItem.dataset_id == dataset_id
+    ).first()
+    
+    if not item:
+        raise HTTPException(status_code=404, detail="Item not found")
+    
+    if item.dispute_status and item.dispute_status != DisputeStatus.none:
+        raise HTTPException(
+            status_code=400,
+            detail="A dispute is already pending for this item"
+        )
+    
+    current_level = ds.current_review_level
+    if current_level:
+        level_index = ds.required_review_levels.index(current_level.value) if current_level.value in ds.required_review_levels else -1
+        if level_index < len(ds.required_review_levels) - 1:
+            next_level = ReviewLevel(ds.required_review_levels[level_index + 1])
+            item.dispute_escalated_to = next_level
+    
+    item.dispute_status = DisputeStatus.pending
+    item.dispute_reason = request.reason
+    
+    if not ds.has_disputes:
+        ds.has_disputes = True
+    ds.dispute_count = (ds.dispute_count or 0) + 1
+    
+    db.commit()
+    db.refresh(item)
+    db.refresh(ds)
+    
+    return {
+        "message": "Dispute raised",
+        "item_id": item_id,
+        "dataset_id": dataset_id,
+        "dispute_status": item.dispute_status.value,
+        "dispute_reason": item.dispute_reason,
+        "dispute_escalated_to": item.dispute_escalated_to.value if item.dispute_escalated_to else None
+    }
+
+
+@router.post("/{dataset_id}/items/{item_id}/escalate-dispute")
+def escalate_dispute(
+    dataset_id: int,
+    item_id: int,
+    db: Session = Depends(get_db),
+    current_user: dict = Depends(get_current_admin)
+):
+    ds = db.query(Dataset).filter(Dataset.id == dataset_id).first()
+    if not ds:
+        raise HTTPException(status_code=404, detail="Dataset not found")
+    
+    item = db.query(DataItem).filter(
+        DataItem.id == item_id,
+        DataItem.dataset_id == dataset_id
+    ).first()
+    
+    if not item:
+        raise HTTPException(status_code=404, detail="Item not found")
+    
+    if item.dispute_status != DisputeStatus.pending:
+        raise HTTPException(
+            status_code=400,
+            detail="No pending dispute to escalate"
+        )
+    
+    if item.dispute_escalated_to:
+        item.current_review_level = item.dispute_escalated_to
+        item.dispute_status = DisputeStatus.escalated
+    else:
+        item.dispute_status = DisputeStatus.escalated
+    
+    db.commit()
+    db.refresh(item)
+    
+    return {
+        "message": "Dispute escalated",
+        "item_id": item_id,
+        "dataset_id": dataset_id,
+        "dispute_status": item.dispute_status.value,
+        "escalated_to": item.current_review_level.value if item.current_review_level else None
+    }
+
+
+@router.post("/{dataset_id}/items/{item_id}/resolve-dispute")
+def resolve_dispute(
+    dataset_id: int,
+    item_id: int,
+    request: DisputeResolveRequest,
+    db: Session = Depends(get_db),
+    current_user: dict = Depends(get_current_admin)
+):
+    ds = db.query(Dataset).filter(Dataset.id == dataset_id).first()
+    if not ds:
+        raise HTTPException(status_code=404, detail="Dataset not found")
+    
+    item = db.query(DataItem).filter(
+        DataItem.id == item_id,
+        DataItem.dataset_id == dataset_id
+    ).first()
+    
+    if not item:
+        raise HTTPException(status_code=404, detail="Item not found")
+    
+    if item.dispute_status not in [DisputeStatus.pending, DisputeStatus.escalated]:
+        raise HTTPException(
+            status_code=400,
+            detail="No active dispute to resolve"
+        )
+    
+    item.dispute_status = DisputeStatus.resolved
+    item.dispute_resolved_by = current_user["username"]
+    item.dispute_resolved_at = datetime.utcnow()
+    item.dispute_resolution = request.resolution
+    
+    current_level = ds.current_review_level
+    
+    if request.approved:
+        if current_level == ReviewLevel.first_review:
+            item.first_review_status = AnnotationStatus.reviewed
+            item.first_reviewer = current_user["username"]
+            item.first_reviewed_at = datetime.utcnow()
+        elif current_level == ReviewLevel.second_review:
+            item.second_review_status = AnnotationStatus.reviewed
+            item.second_reviewer = current_user["username"]
+            item.second_reviewed_at = datetime.utcnow()
+        elif current_level == ReviewLevel.final_review:
+            item.final_review_status = AnnotationStatus.reviewed
+            item.final_reviewer = current_user["username"]
+            item.final_reviewed_at = datetime.utcnow()
+    else:
+        if current_level == ReviewLevel.first_review:
+            item.first_review_status = AnnotationStatus.rejected
+            item.first_reviewer = current_user["username"]
+            item.first_reviewed_at = datetime.utcnow()
+        elif current_level == ReviewLevel.second_review:
+            item.second_review_status = AnnotationStatus.rejected
+            item.second_reviewer = current_user["username"]
+            item.second_reviewed_at = datetime.utcnow()
+        elif current_level == ReviewLevel.final_review:
+            item.final_review_status = AnnotationStatus.rejected
+            item.final_reviewer = current_user["username"]
+            item.final_reviewed_at = datetime.utcnow()
+    
+    remaining_disputes = db.query(DataItem).filter(
+        DataItem.dataset_id == dataset_id,
+        DataItem.dispute_status.in_([DisputeStatus.pending, DisputeStatus.escalated])
+    ).count()
+    
+    if remaining_disputes == 0:
+        ds.has_disputes = False
+    
+    review_record = ReviewRecord(
+        dataset_id=dataset_id,
+        data_item_id=item_id,
+        review_level=current_level,
+        reviewer=current_user["username"],
+        approved=request.approved,
+        reject_reason=None if request.approved else request.resolution,
+        review_comments=f"Dispute resolution: {request.resolution}"
+    )
+    db.add(review_record)
+    
+    db.commit()
+    db.refresh(item)
+    db.refresh(ds)
+    
+    return {
+        "message": "Dispute resolved",
+        "item_id": item_id,
+        "dataset_id": dataset_id,
+        "dispute_status": item.dispute_status.value,
+        "resolved_by": item.dispute_resolved_by,
+        "resolved_at": item.dispute_resolved_at.isoformat() if item.dispute_resolved_at else None,
+        "resolution": item.dispute_resolution,
+        "approved": request.approved
+    }
+
+
+@router.get("/my-assigned-reviews")
+def get_my_assigned_reviews(
+    status: Optional[str] = None,
+    db: Session = Depends(get_db),
+    current_user: dict = Depends(get_current_reviewer)
+):
+    username = current_user["username"]
+    user_role = current_user["role"]
+    
+    query = db.query(Dataset).filter(Dataset.status == DatasetStatus.submitted)
+    
+    if user_role == UserRole.first_reviewer.value:
+        query = query.filter(
+            or_(
+                Dataset.assigned_first_reviewer == username,
+                Dataset.current_review_level == ReviewLevel.first_review
+            )
+        )
+    elif user_role == UserRole.second_reviewer.value:
+        query = query.filter(
+            or_(
+                Dataset.assigned_second_reviewer == username,
+                Dataset.current_review_level == ReviewLevel.second_review
+            )
+        )
+    elif user_role == UserRole.admin.value:
+        query = query.filter(
+            or_(
+                Dataset.assigned_first_reviewer == username,
+                Dataset.assigned_second_reviewer == username,
+                Dataset.assigned_final_reviewer == username
+            )
+        )
+    
+    datasets = query.all()
+    
+    assigned_reviews = []
+    for ds in datasets:
+        current_level = ds.current_review_level.value if ds.current_review_level else "first_review"
+        
+        is_assigned = False
+        if current_level == "first_review" and ds.assigned_first_reviewer == username:
+            is_assigned = True
+        elif current_level == "second_review" and ds.assigned_second_reviewer == username:
+            is_assigned = True
+        elif current_level == "final_review" and ds.assigned_final_reviewer == username:
+            is_assigned = True
+        
+        if is_assigned or user_role == UserRole.admin.value:
+            assigned_reviews.append({
+                "dataset_id": ds.id,
+                "dataset_name": ds.name,
+                "status": ds.status.value,
+                "current_review_level": current_level,
+                "required_review_levels": ds.required_review_levels,
+                "assigned_first_reviewer": ds.assigned_first_reviewer,
+                "assigned_second_reviewer": ds.assigned_second_reviewer,
+                "assigned_final_reviewer": ds.assigned_final_reviewer,
+                "review_assignment_mode": ds.review_assignment_mode.value if ds.review_assignment_mode else None,
+                "has_disputes": ds.has_disputes,
+                "dispute_count": ds.dispute_count
+            })
+    
+    return {
+        "username": username,
+        "role": user_role,
+        "assigned_reviews": assigned_reviews,
+        "total": len(assigned_reviews)
     }

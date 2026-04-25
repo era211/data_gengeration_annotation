@@ -119,7 +119,6 @@ def get_current_annotator(user: dict = Depends(get_current_user)) -> dict:
 
 def get_current_reviewer(user: dict = Depends(get_current_user)) -> dict:
     if user["role"] not in [
-        UserRole.reviewer.value, 
         UserRole.first_reviewer.value, 
         UserRole.second_reviewer.value, 
         UserRole.admin.value
@@ -132,7 +131,7 @@ def get_current_reviewer(user: dict = Depends(get_current_user)) -> dict:
 
 
 def get_current_first_reviewer(user: dict = Depends(get_current_user)) -> dict:
-    if user["role"] not in [UserRole.first_reviewer.value, UserRole.reviewer.value, UserRole.admin.value]:
+    if user["role"] not in [UserRole.first_reviewer.value, UserRole.admin.value]:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="First reviewer role required"
@@ -141,7 +140,7 @@ def get_current_first_reviewer(user: dict = Depends(get_current_user)) -> dict:
 
 
 def get_current_second_reviewer(user: dict = Depends(get_current_user)) -> dict:
-    if user["role"] not in [UserRole.second_reviewer.value, UserRole.reviewer.value, UserRole.admin.value]:
+    if user["role"] not in [UserRole.second_reviewer.value, UserRole.admin.value]:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Second reviewer role required"
@@ -161,16 +160,19 @@ def get_current_admin(user: dict = Depends(get_current_user)) -> dict:
 def can_review_level(user_role: str, review_level: str) -> bool:
     """
     Check if a user can review at a specific level.
-    - reviewer (通用审核员) and admin can review at any level
+    - admin can review at any level
     - first_reviewer can only review at first_review level
     - second_reviewer can only review at second_review level
+    - reviewer (通用审核员) has no default review level access - needs explicit assignment
     """
-    if user_role in [UserRole.reviewer.value, UserRole.admin.value]:
+    if user_role == UserRole.admin.value:
         return True
     if user_role == UserRole.first_reviewer.value and review_level == "first_review":
         return True
     if user_role == UserRole.second_reviewer.value and review_level == "second_review":
         return True
+    if user_role == UserRole.reviewer.value:
+        return False
     return False
 
 
