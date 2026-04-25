@@ -34,6 +34,7 @@ class MultiLevelReviewRequest(BaseModel):
     reject_reason: Optional[str] = None
     error_types: Optional[List[str]] = None
     review_comments: Optional[str] = None
+    action: Optional[str] = None
 
 
 def _dataset_out(ds: Dataset, db: Session) -> dict:
@@ -151,13 +152,50 @@ def list_items(
     page: int = 1,
     page_size: int = 20,
     db: Session = Depends(get_db),
+    current_user: dict = Depends(get_current_user)
 ):
     ds = db.query(Dataset).filter(Dataset.id == dataset_id).first()
     if not ds:
         raise HTTPException(status_code=404, detail="Dataset not found")
+    
+    user_role = current_user["role"]
+    
     q = db.query(DataItem).filter(DataItem.dataset_id == dataset_id)
+    
+    if user_role == UserRole.first_reviewer.value:
+        if ds.status != DatasetStatus.submitted:
+            return []
+        if ds.current_review_level != ReviewLevel.first_review:
+            return []
+        q = q.filter(
+            DataItem.status.in_([AnnotationStatus.annotated, AnnotationStatus.submitted]),
+            DataItem.first_review_status.is_(None)
+        )
+    
+    elif user_role == UserRole.second_reviewer.value:
+        if ds.status != DatasetStatus.submitted:
+            return []
+        if ds.current_review_level != ReviewLevel.second_review:
+            return []
+        q = q.filter(
+            DataItem.first_review_status == AnnotationStatus.reviewed,
+            DataItem.second_review_status.is_(None)
+        )
+    
+    elif user_role == UserRole.admin.value:
+        pass
+    
+    elif user_role == UserRole.annotator.value:
+        if ds.status in [DatasetStatus.submitted, DatasetStatus.reviewed]:
+            return []
+        pass
+    
+    else:
+        pass
+    
     if status:
         q = q.filter(DataItem.status == status)
+    
     items = q.order_by(DataItem.id).offset((page - 1) * page_size).limit(page_size).all()
     return items
 
@@ -693,16 +731,37 @@ def multi_level_review_quick(
     
     review_level_index = ds.required_review_levels.index(current_level_value) if current_level_value in ds.required_review_levels else 0
     
-    items = db.query(DataItem).filter(DataItem.dataset_id == dataset_id).all()
+    all_items = db.query(DataItem).filter(DataItem.dataset_id == dataset_id).all()
+    
+    items_to_review = []
+    for item in all_items:
+        if current_level == ReviewLevel.first_review:
+            if item.status in [AnnotationStatus.annotated, AnnotationStatus.submitted] and item.first_review_status is None:
+                items_to_review.append(item)
+        elif current_level == ReviewLevel.second_review:
+            if item.first_review_status == AnnotationStatus.reviewed and item.second_review_status is None:
+                items_to_review.append(item)
+        elif current_level == ReviewLevel.final_review:
+            if item.second_review_status == AnnotationStatus.reviewed and item.final_review_status is None:
+                items_to_review.append(item)
+    
+    if len(items_to_review) == 0:
+        raise HTTPException(
+            status_code=400,
+            detail=f"当前级别 '{current_level_value}' 没有需要审核的数据项。请确保数据已完成前一级审核。"
+        )
+    
+    action = request.action or ("approve" if request.approved else "reject")
     
     review_record = ReviewRecord(
         dataset_id=dataset_id,
+        data_item_id=None,
         review_level=current_level,
         reviewer=current_user["username"],
         approved=request.approved,
         reject_reason=request.reject_reason,
         error_types=request.error_types,
-        review_comments=request.review_comments
+        review_comments=f"Quick review - action: {action}"
     )
     db.add(review_record)
     
@@ -719,91 +778,239 @@ def multi_level_review_quick(
         ds.final_reviewer = current_user["username"]
         ds.final_reviewed_at = datetime.utcnow()
     
-    if request.approved:
-        if review_level_index < len(ds.required_review_levels) - 1:
-            next_level = ReviewLevel(ds.required_review_levels[review_level_index + 1])
-            ds.current_review_level = next_level
-            
-            for item in items:
-                if item.status in [AnnotationStatus.annotated, AnnotationStatus.submitted]:
-                    if current_level == ReviewLevel.first_review:
-                        item.first_review_status = AnnotationStatus.reviewed
-                        item.first_reviewer = current_user["username"]
-                        item.first_reviewed_at = datetime.utcnow()
-                    elif current_level == ReviewLevel.second_review:
-                        item.second_review_status = AnnotationStatus.reviewed
-                        item.second_reviewer = current_user["username"]
-                        item.second_reviewed_at = datetime.utcnow()
+    result_message = ""
+    
+    if current_level == ReviewLevel.first_review:
+        if action == "approve":
+            if review_level_index < len(ds.required_review_levels) - 1:
+                next_level = ReviewLevel(ds.required_review_levels[review_level_index + 1])
+                ds.current_review_level = next_level
+                
+                for item in items_to_review:
+                    item.first_review_status = AnnotationStatus.reviewed
+                    item.first_reviewer = current_user["username"]
+                    item.first_reviewed_at = datetime.utcnow()
                     item.current_review_level = next_level
+                
+                ds.reviewed_count = (ds.reviewed_count or 0) + len(items_to_review)
+                ds.approved_count = (ds.approved_count or 0) + len(items_to_review)
+                
+                db.commit()
+                return {
+                    "message": f"初审通过，已进入 '{next_level.value}' 阶段",
+                    "status": ds.status.value,
+                    "current_review_level": ds.current_review_level.value,
+                    "review_level": current_level.value,
+                    "approved": request.approved,
+                    "items_processed": len(items_to_review)
+                }
+            else:
+                ds.status = DatasetStatus.reviewed
+                ds.review_completed = True
+                ds.reviewer = current_user["username"]
+                ds.reviewed_at = datetime.utcnow()
+                
+                for item in items_to_review:
+                    item.first_review_status = AnnotationStatus.reviewed
+                    item.status = AnnotationStatus.reviewed
+                    item.reviewer = current_user["username"]
+                    item.reviewed_at = datetime.utcnow()
+                
+                ds.reviewed_count = len(items_to_review)
+                ds.approved_count = len(items_to_review)
+                ds.rejected_count = 0
+                result_message = "初审通过，审核完成"
+        
+        elif action == "reject":
+            ds.status = DatasetStatus.rejected
+            ds.review_completed = True
+            ds.reviewer = current_user["username"]
+            ds.reviewed_at = datetime.utcnow()
+            ds.reject_reason = request.reject_reason or "Rejected by reviewer"
             
-            db.commit()
-            return {
-                "message": f"Quick review approved at {current_level.value}, moving to {next_level.value}",
-                "status": ds.status.value,
-                "current_review_level": ds.current_review_level.value,
-                "review_level": current_level.value,
-                "approved": request.approved
-            }
+            for item in items_to_review:
+                item.first_review_status = AnnotationStatus.rejected
+                item.first_review_comment = request.reject_reason
+                item.first_reviewer = current_user["username"]
+                item.first_reviewed_at = datetime.utcnow()
+                item.error_types = request.error_types
+                item.status = AnnotationStatus.annotated
+            
+            ds.reviewed_count = len(items_to_review)
+            ds.approved_count = 0
+            ds.rejected_count = len(items_to_review)
+            result_message = "初审驳回"
+        
         else:
+            raise HTTPException(
+                status_code=400,
+                detail=f"无效的操作: {action}。初审快速审核支持: approve, reject"
+            )
+    
+    elif current_level == ReviewLevel.second_review:
+        if action == "approve":
+            if review_level_index < len(ds.required_review_levels) - 1:
+                next_level = ReviewLevel(ds.required_review_levels[review_level_index + 1])
+                ds.current_review_level = next_level
+                
+                for item in items_to_review:
+                    item.second_review_status = AnnotationStatus.reviewed
+                    item.second_reviewer = current_user["username"]
+                    item.second_reviewed_at = datetime.utcnow()
+                    item.current_review_level = next_level
+                
+                ds.reviewed_count = (ds.reviewed_count or 0) + len(items_to_review)
+                ds.approved_count = (ds.approved_count or 0) + len(items_to_review)
+                
+                db.commit()
+                return {
+                    "message": f"复审通过，已进入 '{next_level.value}' 阶段",
+                    "status": ds.status.value,
+                    "current_review_level": ds.current_review_level.value,
+                    "review_level": current_level.value,
+                    "approved": request.approved,
+                    "items_processed": len(items_to_review)
+                }
+            else:
+                ds.status = DatasetStatus.reviewed
+                ds.review_completed = True
+                ds.reviewer = current_user["username"]
+                ds.reviewed_at = datetime.utcnow()
+                
+                for item in items_to_review:
+                    item.second_review_status = AnnotationStatus.reviewed
+                    item.status = AnnotationStatus.reviewed
+                    item.reviewer = current_user["username"]
+                    item.reviewed_at = datetime.utcnow()
+                
+                ds.reviewed_count = len(items_to_review)
+                ds.approved_count = len(items_to_review)
+                ds.rejected_count = 0
+                result_message = "复审通过，审核完成"
+        
+        elif action == "reject":
+            ds.status = DatasetStatus.rejected
+            ds.review_completed = True
+            ds.reviewer = current_user["username"]
+            ds.reviewed_at = datetime.utcnow()
+            ds.reject_reason = request.reject_reason or "Rejected by reviewer"
+            
+            for item in items_to_review:
+                item.second_review_status = AnnotationStatus.rejected
+                item.second_review_comment = request.reject_reason
+                item.second_reviewer = current_user["username"]
+                item.second_reviewed_at = datetime.utcnow()
+                item.error_types = request.error_types
+                item.status = AnnotationStatus.annotated
+            
+            ds.reviewed_count = len(items_to_review)
+            ds.approved_count = 0
+            ds.rejected_count = len(items_to_review)
+            result_message = "复审驳回"
+        
+        elif action == "send_back_to_first":
+            for item in items_to_review:
+                item.second_review_status = None
+                item.second_reviewer = None
+                item.second_reviewed_at = None
+                item.second_review_comment = None
+                
+                item.first_review_status = None
+                item.first_reviewer = None
+                item.first_reviewed_at = None
+                item.first_review_comment = None
+                
+                item.current_review_level = ReviewLevel.first_review
+            
+            ds.current_review_level = ReviewLevel.first_review
+            ds.second_review_completed = False
+            ds.second_reviewer = None
+            ds.second_reviewed_at = None
+            
+            result_message = "已打回初审，需要重新进行初审"
+        
+        else:
+            raise HTTPException(
+                status_code=400,
+                detail=f"无效的操作: {action}。复审快速审核支持: approve, reject, send_back_to_first"
+            )
+    
+    elif current_level == ReviewLevel.final_review:
+        if action == "approve":
             ds.status = DatasetStatus.reviewed
             ds.review_completed = True
             ds.reviewer = current_user["username"]
             ds.reviewed_at = datetime.utcnow()
             
-            for item in items:
-                if item.status in [AnnotationStatus.annotated, AnnotationStatus.submitted]:
-                    if current_level == ReviewLevel.first_review:
-                        item.first_review_status = AnnotationStatus.reviewed
-                    elif current_level == ReviewLevel.second_review:
-                        item.second_review_status = AnnotationStatus.reviewed
-                    elif current_level == ReviewLevel.final_review:
-                        item.final_review_status = AnnotationStatus.reviewed
-                    item.status = AnnotationStatus.reviewed
-                    item.reviewer = current_user["username"]
-                    item.reviewed_at = datetime.utcnow()
+            for item in items_to_review:
+                item.final_review_status = AnnotationStatus.reviewed
+                item.status = AnnotationStatus.reviewed
+                item.reviewer = current_user["username"]
+                item.reviewed_at = datetime.utcnow()
             
-            ds.reviewed_count = len(items)
-            ds.approved_count = len(items)
+            ds.reviewed_count = len(items_to_review)
+            ds.approved_count = len(items_to_review)
             ds.rejected_count = 0
-    else:
-        ds.status = DatasetStatus.rejected
-        ds.review_completed = True
-        ds.reviewer = current_user["username"]
-        ds.reviewed_at = datetime.utcnow()
-        ds.reject_reason = request.reject_reason or "Rejected by reviewer"
+            result_message = "终审通过，审核完成"
         
-        for item in items:
-            if item.status in [AnnotationStatus.annotated, AnnotationStatus.submitted]:
-                if current_level == ReviewLevel.first_review:
-                    item.first_review_status = AnnotationStatus.rejected
-                    item.first_review_comment = request.reject_reason
-                    item.first_reviewer = current_user["username"]
-                    item.first_reviewed_at = datetime.utcnow()
-                    item.error_types = request.error_types
-                elif current_level == ReviewLevel.second_review:
-                    item.second_review_status = AnnotationStatus.rejected
-                    item.second_review_comment = request.reject_reason
-                    item.second_reviewer = current_user["username"]
-                    item.second_reviewed_at = datetime.utcnow()
-                    item.error_types = request.error_types
-                elif current_level == ReviewLevel.final_review:
-                    item.final_review_status = AnnotationStatus.rejected
-                    item.final_review_comment = request.reject_reason
-                    item.final_reviewer = current_user["username"]
-                    item.final_reviewed_at = datetime.utcnow()
-                    item.error_types = request.error_types
+        elif action == "reject":
+            ds.status = DatasetStatus.rejected
+            ds.review_completed = True
+            ds.reviewer = current_user["username"]
+            ds.reviewed_at = datetime.utcnow()
+            ds.reject_reason = request.reject_reason or "Rejected by reviewer"
+            
+            for item in items_to_review:
+                item.final_review_status = AnnotationStatus.rejected
+                item.final_review_comment = request.reject_reason
+                item.final_reviewer = current_user["username"]
+                item.final_reviewed_at = datetime.utcnow()
+                item.error_types = request.error_types
                 item.status = AnnotationStatus.annotated
+            
+            ds.reviewed_count = len(items_to_review)
+            ds.approved_count = 0
+            ds.rejected_count = len(items_to_review)
+            result_message = "终审驳回"
+        
+        elif action == "send_back_to_second":
+            for item in items_to_review:
+                item.final_review_status = None
+                item.final_reviewer = None
+                item.final_reviewed_at = None
+                item.final_review_comment = None
+                
+                item.second_review_status = None
+                item.second_reviewer = None
+                item.second_reviewed_at = None
+                item.second_review_comment = None
+                
+                item.current_review_level = ReviewLevel.second_review
+            
+            ds.current_review_level = ReviewLevel.second_review
+            ds.final_review_completed = False
+            ds.final_reviewer = None
+            ds.final_reviewed_at = None
+            
+            result_message = "已打回复审，需要重新进行复审"
+        
+        else:
+            raise HTTPException(
+                status_code=400,
+                detail=f"无效的操作: {action}。终审快速审核支持: approve, reject, send_back_to_second"
+            )
     
     db.commit()
     db.refresh(ds)
     
     return {
-        "message": f"Quick review completed at {current_level.value}",
+        "message": result_message,
         "status": ds.status.value,
-        "current_review_level": ds.current_review_level.value,
+        "current_review_level": ds.current_review_level.value if ds.current_review_level else None,
         "review_level": current_level.value,
         "approved": request.approved,
-        "review_completed": ds.review_completed
+        "review_completed": ds.review_completed,
+        "items_processed": len(items_to_review)
     }
 
 
@@ -866,6 +1073,40 @@ def multi_level_review_item(
     
     was_reviewed = old_status in [AnnotationStatus.reviewed, AnnotationStatus.rejected]
     
+    if not was_reviewed:
+        if current_level == ReviewLevel.first_review:
+            if item.status not in [AnnotationStatus.annotated, AnnotationStatus.submitted]:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"此数据项状态为 '{item.status.value if hasattr(item.status, 'value') else item.status}'，不是已标注状态，无法进行初审。"
+                )
+            if item.first_review_status is not None:
+                raise HTTPException(
+                    status_code=400,
+                    detail="此数据项已经过初审，无法重复审核。"
+                )
+        
+        elif current_level == ReviewLevel.second_review:
+            if item.first_review_status != AnnotationStatus.reviewed:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"此数据项未通过初审（当前状态: {item.first_review_status.value if item.first_review_status and hasattr(item.first_review_status, 'value') else item.first_review_status}），无法进行复审。"
+                )
+            if item.second_review_status is not None:
+                raise HTTPException(
+                    status_code=400,
+                    detail="此数据项已经过复审，无法重复审核。"
+                )
+        
+        elif current_level == ReviewLevel.final_review:
+            if item.second_review_status != AnnotationStatus.reviewed:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"此数据项未通过复审（当前状态: {item.second_review_status.value if item.second_review_status and hasattr(item.second_review_status, 'value') else item.second_review_status}），无法进行终审。"
+                )
+    
+    action = request.action or ("approve" if request.approved else "reject")
+    
     review_record = ReviewRecord(
         dataset_id=dataset_id,
         data_item_id=item_id,
@@ -878,40 +1119,123 @@ def multi_level_review_item(
     )
     db.add(review_record)
     
+    result_status = None
+    result_message = ""
+    
     if current_level == ReviewLevel.first_review:
-        item.first_review_status = AnnotationStatus.reviewed if request.approved else AnnotationStatus.rejected
-        item.first_reviewer = current_user["username"]
-        item.first_reviewed_at = datetime.utcnow()
-        item.first_review_comment = request.reject_reason
+        if action == "approve":
+            item.first_review_status = AnnotationStatus.reviewed
+            item.first_reviewer = current_user["username"]
+            item.first_reviewed_at = datetime.utcnow()
+            result_status = "reviewed"
+            result_message = "初审通过"
+        elif action == "reject":
+            item.first_review_status = AnnotationStatus.rejected
+            item.first_reviewer = current_user["username"]
+            item.first_reviewed_at = datetime.utcnow()
+            item.first_review_comment = request.reject_reason
+            result_status = "rejected"
+            result_message = "初审驳回"
+        else:
+            raise HTTPException(
+                status_code=400,
+                detail=f"无效的操作: {action}。初审支持: approve, reject"
+            )
+    
     elif current_level == ReviewLevel.second_review:
-        item.second_review_status = AnnotationStatus.reviewed if request.approved else AnnotationStatus.rejected
-        item.second_reviewer = current_user["username"]
-        item.second_reviewed_at = datetime.utcnow()
-        item.second_review_comment = request.reject_reason
+        if action == "approve":
+            item.second_review_status = AnnotationStatus.reviewed
+            item.second_reviewer = current_user["username"]
+            item.second_reviewed_at = datetime.utcnow()
+            result_status = "reviewed"
+            result_message = "复审通过"
+        
+        elif action == "reject":
+            item.second_review_status = AnnotationStatus.rejected
+            item.second_reviewer = current_user["username"]
+            item.second_reviewed_at = datetime.utcnow()
+            item.second_review_comment = request.reject_reason
+            result_status = "rejected"
+            result_message = "复审驳回"
+        
+        elif action == "send_back_to_first":
+            item.second_review_status = None
+            item.second_reviewer = None
+            item.second_reviewed_at = None
+            item.second_review_comment = None
+            
+            item.first_review_status = None
+            item.first_reviewer = None
+            item.first_reviewed_at = None
+            item.first_review_comment = None
+            
+            item.current_review_level = ReviewLevel.first_review
+            
+            result_status = "sent_back_to_first"
+            result_message = "已打回初审，需要重新进行初审"
+        
+        else:
+            raise HTTPException(
+                status_code=400,
+                detail=f"无效的操作: {action}。复审支持: approve, reject, send_back_to_first"
+            )
+    
     elif current_level == ReviewLevel.final_review:
-        item.final_review_status = AnnotationStatus.reviewed if request.approved else AnnotationStatus.rejected
-        item.final_reviewer = current_user["username"]
-        item.final_reviewed_at = datetime.utcnow()
-        item.final_review_comment = request.reject_reason
+        if action == "approve":
+            item.final_review_status = AnnotationStatus.reviewed
+            item.final_reviewer = current_user["username"]
+            item.final_reviewed_at = datetime.utcnow()
+            result_status = "reviewed"
+            result_message = "终审通过"
+        elif action == "reject":
+            item.final_review_status = AnnotationStatus.rejected
+            item.final_reviewer = current_user["username"]
+            item.final_reviewed_at = datetime.utcnow()
+            item.final_review_comment = request.reject_reason
+            result_status = "rejected"
+            result_message = "终审驳回"
+        elif action == "send_back_to_second":
+            item.final_review_status = None
+            item.final_reviewer = None
+            item.final_reviewed_at = None
+            item.final_review_comment = None
+            
+            item.second_review_status = None
+            item.second_reviewer = None
+            item.second_reviewed_at = None
+            item.second_review_comment = None
+            
+            item.current_review_level = ReviewLevel.second_review
+            
+            result_status = "sent_back_to_second"
+            result_message = "已打回复审，需要重新进行复审"
+        else:
+            raise HTTPException(
+                status_code=400,
+                detail=f"无效的操作: {action}。终审支持: approve, reject, send_back_to_second"
+            )
     
     if request.error_types:
         item.error_types = request.error_types
     
-    if not was_reviewed:
+    if not was_reviewed and result_status in ["reviewed", "rejected"]:
         ds.reviewed_count = (ds.reviewed_count or 0) + 1
-        if request.approved:
+        if result_status == "reviewed":
             ds.approved_count = (ds.approved_count or 0) + 1
         else:
             ds.rejected_count = (ds.rejected_count or 0) + 1
     
     db.commit()
     db.refresh(ds)
+    db.refresh(item)
     
     return {
         "item_id": item_id,
         "review_level": current_level.value,
+        "action": action,
         "approved": request.approved,
-        "status": "reviewed" if request.approved else "rejected",
+        "status": result_status,
+        "message": result_message,
         "reviewed_count": ds.reviewed_count,
         "approved_count": ds.approved_count,
         "rejected_count": ds.rejected_count
@@ -963,13 +1287,30 @@ def complete_multi_level_review(
     
     review_level_index = ds.required_review_levels.index(current_level_value) if current_level_value in ds.required_review_levels else 0
     
-    items = db.query(DataItem).filter(DataItem.dataset_id == dataset_id).all()
+    all_items = db.query(DataItem).filter(DataItem.dataset_id == dataset_id).all()
     
-    level_status_field = f"{current_level.value}_status"
+    items_to_review = []
+    for item in all_items:
+        if current_level == ReviewLevel.first_review:
+            if item.status in [AnnotationStatus.annotated, AnnotationStatus.submitted] and item.first_review_status is None:
+                items_to_review.append(item)
+        elif current_level == ReviewLevel.second_review:
+            if item.first_review_status == AnnotationStatus.reviewed and item.second_review_status is None:
+                items_to_review.append(item)
+        elif current_level == ReviewLevel.final_review:
+            if item.second_review_status == AnnotationStatus.reviewed and item.final_review_status is None:
+                items_to_review.append(item)
+    
+    if len(items_to_review) == 0:
+        raise HTTPException(
+            status_code=400,
+            detail=f"当前级别 '{current_level_value}' 没有需要审核的数据项。请确保数据已完成前一级审核。"
+        )
+    
     reviewed_count = 0
     rejected_count = 0
     
-    for item in items:
+    for item in items_to_review:
         item_status = None
         if current_level == ReviewLevel.first_review:
             item_status = item.first_review_status
@@ -983,10 +1324,10 @@ def complete_multi_level_review(
             if item_status == AnnotationStatus.rejected:
                 rejected_count += 1
     
-    if reviewed_count < len(items):
+    if reviewed_count < len(items_to_review):
         raise HTTPException(
             status_code=400,
-            detail=f"Cannot complete review: only {reviewed_count}/{len(items)} items have been reviewed at {current_level.value}"
+            detail=f"无法完成当前级别审核：只有 {reviewed_count}/{len(items_to_review)} 个数据项已完成审核。"
         )
     
     if current_level == ReviewLevel.first_review:
@@ -1013,7 +1354,7 @@ def complete_multi_level_review(
         ds.reviewed_at = datetime.utcnow()
         ds.reject_reason = f"Multi-level review: {rejected_count} items rejected at {current_level.value}"
         
-        for item in items:
+        for item in items_to_review:
             if current_level == ReviewLevel.first_review and item.first_review_status == AnnotationStatus.rejected:
                 item.status = AnnotationStatus.annotated
             elif current_level == ReviewLevel.second_review and item.second_review_status == AnnotationStatus.rejected:
@@ -1024,7 +1365,7 @@ def complete_multi_level_review(
         next_level = ReviewLevel(ds.required_review_levels[review_level_index + 1])
         ds.current_review_level = next_level
         
-        for item in items:
+        for item in items_to_review:
             item.current_review_level = next_level
     else:
         ds.status = DatasetStatus.reviewed
@@ -1032,7 +1373,7 @@ def complete_multi_level_review(
         ds.reviewer = current_user["username"]
         ds.reviewed_at = datetime.utcnow()
         
-        for item in items:
+        for item in items_to_review:
             item.status = AnnotationStatus.reviewed
             item.reviewer = current_user["username"]
             item.reviewed_at = datetime.utcnow()
@@ -1043,9 +1384,10 @@ def complete_multi_level_review(
     return {
         "message": f"Multi-level review completed at {current_level.value}",
         "status": ds.status.value,
-        "current_review_level": ds.current_review_level.value,
+        "current_review_level": ds.current_review_level.value if ds.current_review_level else None,
         "review_completed": ds.review_completed,
-        "total_items": len(items),
+        "total_items": len(all_items),
+        "items_reviewed": len(items_to_review),
         "reviewed_count": reviewed_count,
         "approved_count": reviewed_count - rejected_count,
         "rejected_count": rejected_count
