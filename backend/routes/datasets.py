@@ -1787,6 +1787,19 @@ def assign_reviewer(
                 detail=f"User {reviewer.username} is not a first reviewer or admin"
             )
         ds.assigned_first_reviewer = reviewer.username
+        
+        if not ds.required_review_levels or "first_review" not in ds.required_review_levels:
+            if not ds.required_review_levels:
+                ds.required_review_levels = ["first_review"]
+            elif "first_review" not in ds.required_review_levels:
+                ds.required_review_levels = ["first_review"] + ds.required_review_levels
+        
+        if not ds.current_review_level or ds.current_review_level not in [ReviewLevel.first_review, ReviewLevel.second_review, ReviewLevel.final_review]:
+            ds.current_review_level = ReviewLevel.first_review
+        
+        if ds.review_completed == False and ds.first_review_completed == False:
+            ds.current_review_level = ReviewLevel.first_review
+            
     elif request.review_level == "second_review":
         if reviewer.role not in [UserRole.second_reviewer, UserRole.admin]:
             raise HTTPException(
@@ -1794,6 +1807,12 @@ def assign_reviewer(
                 detail=f"User {reviewer.username} is not a second reviewer or admin"
             )
         ds.assigned_second_reviewer = reviewer.username
+        
+        if not ds.required_review_levels:
+            ds.required_review_levels = ["first_review", "second_review"]
+        elif "second_review" not in ds.required_review_levels:
+            ds.required_review_levels = ds.required_review_levels + ["second_review"]
+            
     elif request.review_level == "final_review":
         if reviewer.role != UserRole.admin:
             raise HTTPException(
@@ -1801,6 +1820,11 @@ def assign_reviewer(
                 detail=f"User {reviewer.username} is not an admin (required for final review)"
             )
         ds.assigned_final_reviewer = reviewer.username
+        
+        if not ds.required_review_levels:
+            ds.required_review_levels = ["first_review", "second_review", "final_review"]
+        elif "final_review" not in ds.required_review_levels:
+            ds.required_review_levels = ds.required_review_levels + ["final_review"]
     
     db.commit()
     db.refresh(ds)
