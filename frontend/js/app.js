@@ -1523,33 +1523,102 @@ async function renderReviewCenterPage() {
   const main = document.getElementById('main-content');
   main.innerHTML = `<div class="spinner" style="margin:60px auto;display:block"></div>`;
 
-  const [submittedDatasets, allDatasets] = await Promise.all([
-    API.get('/api/datasets/all?status=submitted').catch(() => []),
-    API.get('/api/datasets/all').catch(() => []),
-  ]);
+  const isAdmin = window.isAdmin();
+  const isFirstReviewer = window.isFirstReviewer();
+  const isSecondReviewer = window.isSecondReviewer();
+
+  let submittedDatasets = [];
+  let allDatasets = [];
+  let assignedReviews = [];
+
+  if (isAdmin) {
+    [submittedDatasets, allDatasets] = await Promise.all([
+      API.get('/api/datasets/all?status=submitted').catch(() => []),
+      API.get('/api/datasets/all').catch(() => []),
+    ]);
+  } else {
+    const assignedResult = await API.get('/api/datasets/my-assigned-reviews').catch(() => ({ assigned_reviews: [] }));
+    assignedReviews = assignedResult.assigned_reviews || [];
+    submittedDatasets = assignedReviews.map(ar => ({
+      id: ar.dataset_id,
+      name: ar.dataset_name,
+      status: ar.status,
+      current_review_level: ar.current_review_level,
+      required_review_levels: ar.required_review_levels,
+      item_count: ar.item_count,
+      annotated_count: ar.approved_count || 0,
+      pending_count: ar.rejected_count || 0,
+      reviewed_count: ar.reviewed_count,
+      approved_count: ar.approved_count,
+      rejected_count: ar.rejected_count,
+      submitted_at: ar.submitted_at,
+      project_id: ar.project_id,
+      review_mode: ar.review_mode,
+      review_completed: ar.review_completed,
+      first_review_completed: ar.first_review_completed,
+      second_review_completed: ar.second_review_completed,
+      final_review_completed: ar.final_review_completed,
+      description: ar.description,
+      assigned_first_reviewer: ar.assigned_first_reviewer,
+      assigned_second_reviewer: ar.assigned_second_reviewer,
+      assigned_final_reviewer: ar.assigned_final_reviewer,
+      review_assignment_mode: ar.review_assignment_mode,
+      has_disputes: ar.has_disputes,
+      dispute_count: ar.dispute_count,
+    }));
+    allDatasets = await API.get('/api/datasets/all').catch(() => []);
+  }
 
   const projects = await API.get('/api/projects').catch(() => []);
   const projectsMap = {};
   projects.forEach(p => { projectsMap[p.id] = p; });
 
+  const currentRoleLabel = isFirstReviewer ? '初审员' : isSecondReviewer ? '复审员' : '审核员';
+  const roleInfoHtml = !isAdmin ? `
+    <div style="margin-bottom:16px;padding:12px;background:var(--info-light);border-radius:6px;border:1px solid var(--info)">
+      <div style="font-size:.9rem;color:var(--info)">
+        <strong>📋 您当前的角色：</strong>${currentRoleLabel}
+        ${!isAdmin ? `&nbsp;|&nbsp;<strong>分配给您的待审核任务：</strong>${submittedDatasets.length} 个` : ''}
+      </div>
+      ${!isAdmin && submittedDatasets.length === 0 ? `
+        <div style="font-size:.85rem;color:var(--gray-600);margin-top:8px">
+          💡 提示：请联系管理员为您分配审核任务。
+        </div>
+      ` : ''}
+    </div>
+  ` : '';
+
   main.innerHTML = `
     <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:24px">
       <div>
         <h1 style="font-size:1.5rem;font-weight:700">🔍 审核中心</h1>
-        <p style="color:var(--gray-500);font-size:.9rem;margin-top:4px">审核标注员提交的数据集</p>
+        <p style="color:var(--gray-500);font-size:.9rem;margin-top:4px">
+          ${isAdmin ? '审核标注员提交的数据集（管理员可查看所有任务）' : '查看和审核分配给您的数据集'}
+        </p>
       </div>
     </div>
+
+    ${roleInfoHtml}
 
     ${renderReviewStats(allDatasets)}
 
     <div class="card" style="margin-bottom:24px">
       <div class="card-header">
-        <span class="card-title">📤 待审核的数据集</span>
+        <span class="card-title">
+          ${isAdmin ? '📤 待审核的数据集' : '📋 分配给您的待审核任务'}
+        </span>
         <span class="badge badge-warning" style="font-size:.85rem">${submittedDatasets.length} 个待审核</span>
       </div>
       ${submittedDatasets.length === 0 ? `
         <div class="empty-state" style="padding:40px">
-          <p>暂无待审核的数据集</p>
+          <p>
+            ${isAdmin ? '暂无待审核的数据集' : '暂无分配给您的审核任务'}
+          </p>
+          ${!isAdmin ? `
+            <p style="font-size:.85rem;color:var(--gray-500);margin-top:8px">
+              请联系管理员为您分配审核任务
+            </p>
+          ` : ''}
         </div>
       ` : `
         <div class="table-wrap">
@@ -1557,6 +1626,7 @@ async function renderReviewCenterPage() {
             <thead>
               <tr>
                 <th>数据集名称</th>
+                ${isAdmin ? '<th>分配状态</th>' : '<th>审核阶段</th>'}
                 <th>所属项目</th>
                 <th>任务类型</th>
                 <th>数据条目</th>
@@ -1567,6 +1637,26 @@ async function renderReviewCenterPage() {
             <tbody>
               ${submittedDatasets.map(ds => {
                 const project = projectsMap[ds.project_id];
+                const reviewLevel = ds.current_review_level || 'first_review';
+                const reviewLevelLabel = REVIEW_LEVEL_LABELS[reviewLevel] || reviewLevel;
+                
+                let assignmentStatus = '';
+                if (isAdmin) {
+                  if (reviewLevel === 'first_review') {
+                    assignmentStatus = ds.assigned_first_reviewer 
+                      ? `<span class="badge badge-success">已分配: ${escHtml(ds.assigned_first_reviewer)}</span>`
+                      : `<span class="badge badge-warning">未分配初审员</span>`;
+                  } else if (reviewLevel === 'second_review') {
+                    assignmentStatus = ds.assigned_second_reviewer 
+                      ? `<span class="badge badge-success">已分配: ${escHtml(ds.assigned_second_reviewer)}</span>`
+                      : `<span class="badge badge-warning">未分配复审员</span>`;
+                  } else {
+                    assignmentStatus = ds.assigned_final_reviewer 
+                      ? `<span class="badge badge-success">已分配: ${escHtml(ds.assigned_final_reviewer)}</span>`
+                      : `<span class="badge badge-warning">未分配终审员</span>`;
+                  }
+                }
+                
                 return `
                   <tr>
                     <td>
@@ -1576,14 +1666,15 @@ async function renderReviewCenterPage() {
                       </div>
                       ${ds.description ? `<div style="font-size:.8rem;color:var(--gray-500);margin-top:4px">${escHtml(ds.description)}</div>` : ''}
                     </td>
+                    ${isAdmin ? `<td>${assignmentStatus}</td>` : `<td><span class="badge badge-info">${reviewLevelLabel}</span></td>`}
                     <td>${project ? escHtml(project.name) : '-'}</td>
                     <td><span class="badge ${project ? TASK_COLORS[project.task_type] : 'badge-gray'}">${project ? TASK_LABELS[project.task_type] : '-'}</span></td>
                     <td>
                       <div style="font-size:.9rem">
-                        <span style="color:var(--success)">${ds.annotated_count || 0} 已标注</span> / 
+                        <span style="color:var(--success)">${ds.approved_count || 0} 已通过</span> / 
                         <span>${ds.item_count || 0} 总数</span>
                       </div>
-                      ${ds.pending_count > 0 ? `<div style="font-size:.8rem;color:var(--warning);margin-top:2px">⚠ 还有 ${ds.pending_count} 条未标注</div>` : ''}
+                      ${ds.rejected_count > 0 ? `<div style="font-size:.8rem;color:var(--danger);margin-top:2px">✗ 已拒绝: ${ds.rejected_count}</div>` : ''}
                     </td>
                     <td style="color:var(--gray-500);font-size:.85rem">
                       ${ds.submitted_at ? new Date(ds.submitted_at).toLocaleString('zh-CN') : '-'}

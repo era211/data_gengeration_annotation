@@ -89,17 +89,50 @@ def list_datasets(project_id: int, db: Session = Depends(get_db)):
 @router.get("/all", response_model=list[DatasetOut])
 def list_all_datasets(
     status: str = None,
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    current_user: dict = Depends(get_current_user)
 ):
-    query = db.query(Dataset)
-    if status:
-        try:
-            dataset_status = DatasetStatus(status)
-            query = query.filter(Dataset.status == dataset_status)
-        except ValueError:
-            pass
-    datasets = query.order_by(Dataset.updated_at.desc()).all()
-    return [_dataset_out(ds, db) for ds in datasets]
+    user_role = current_user["role"]
+    
+    if user_role == UserRole.admin.value:
+        query = db.query(Dataset)
+        if status:
+            try:
+                dataset_status = DatasetStatus(status)
+                query = query.filter(Dataset.status == dataset_status)
+            except ValueError:
+                pass
+        datasets = query.order_by(Dataset.updated_at.desc()).all()
+        return [_dataset_out(ds, db) for ds in datasets]
+    
+    elif user_role in [UserRole.first_reviewer.value, UserRole.second_reviewer.value, UserRole.reviewer.value]:
+        username = current_user["username"]
+        query = db.query(Dataset).filter(Dataset.status == DatasetStatus.submitted)
+        
+        if user_role == UserRole.first_reviewer.value:
+            query = query.filter(
+                Dataset.assigned_first_reviewer == username,
+                Dataset.current_review_level == ReviewLevel.first_review
+            )
+        elif user_role == UserRole.second_reviewer.value:
+            query = query.filter(
+                Dataset.assigned_second_reviewer == username,
+                Dataset.current_review_level == ReviewLevel.second_review
+            )
+        elif user_role == UserRole.reviewer.value:
+            query = query.filter(
+                or_(
+                    Dataset.assigned_first_reviewer == username,
+                    Dataset.assigned_second_reviewer == username,
+                    Dataset.assigned_final_reviewer == username
+                )
+            )
+        
+        datasets = query.order_by(Dataset.updated_at.desc()).all()
+        return [_dataset_out(ds, db) for ds in datasets]
+    
+    else:
+        return []
 
 
 @router.post("/project/{project_id}", response_model=DatasetOut, status_code=201)
@@ -159,15 +192,20 @@ def list_items(
         raise HTTPException(status_code=404, detail="Dataset not found")
     
     user_role = current_user["role"]
-    
-    q = db.query(DataItem).filter(DataItem.dataset_id == dataset_id)
+    username = current_user["username"]
     
     if user_role == UserRole.first_reviewer.value:
         if ds.status != DatasetStatus.submitted:
             return []
         if ds.current_review_level != ReviewLevel.first_review:
             return []
-        q = q.filter(
+        if ds.assigned_first_reviewer != username:
+            raise HTTPException(
+                status_code=403,
+                detail=f"您没有权限审核此数据集。此数据集已分配给审核员: {ds.assigned_first_reviewer or '未分配'}"
+            )
+        q = db.query(DataItem).filter(
+            DataItem.dataset_id == dataset_id,
             DataItem.status.in_([AnnotationStatus.annotated, AnnotationStatus.submitted]),
             DataItem.first_review_status.is_(None)
         )
@@ -177,21 +215,27 @@ def list_items(
             return []
         if ds.current_review_level != ReviewLevel.second_review:
             return []
-        q = q.filter(
+        if ds.assigned_second_reviewer != username:
+            raise HTTPException(
+                status_code=403,
+                detail=f"您没有权限审核此数据集。此数据集已分配给审核员: {ds.assigned_second_reviewer or '未分配'}"
+            )
+        q = db.query(DataItem).filter(
+            DataItem.dataset_id == dataset_id,
             DataItem.first_review_status == AnnotationStatus.reviewed,
             DataItem.second_review_status.is_(None)
         )
     
     elif user_role == UserRole.admin.value:
-        pass
+        q = db.query(DataItem).filter(DataItem.dataset_id == dataset_id)
     
     elif user_role == UserRole.annotator.value:
         if ds.status in [DatasetStatus.submitted, DatasetStatus.reviewed]:
             return []
-        pass
+        q = db.query(DataItem).filter(DataItem.dataset_id == dataset_id)
     
     else:
-        pass
+        q = db.query(DataItem).filter(DataItem.dataset_id == dataset_id)
     
     if status:
         q = q.filter(DataItem.status == status)
@@ -712,6 +756,23 @@ def multi_level_review_quick(
         )
     
     username = current_user["username"]
+    
+    if current_level_value == "first_review" and ds.assigned_first_reviewer != username:
+        raise HTTPException(
+            status_code=403,
+            detail=f"您没有权限审核此数据集。此数据集的初审员已分配为: {ds.assigned_first_reviewer or '未分配'}"
+        )
+    elif current_level_value == "second_review" and ds.assigned_second_reviewer != username:
+        raise HTTPException(
+            status_code=403,
+            detail=f"您没有权限审核此数据集。此数据集的复审员已分配为: {ds.assigned_second_reviewer or '未分配'}"
+        )
+    elif current_level_value == "final_review" and ds.assigned_final_reviewer != username:
+        raise HTTPException(
+            status_code=403,
+            detail=f"您没有权限审核此数据集。此数据集的终审员已分配为: {ds.assigned_final_reviewer or '未分配'}"
+        )
+    
     if current_level_value == "second_review" and ds.first_reviewer == username:
         raise HTTPException(
             status_code=403,
@@ -1042,6 +1103,23 @@ def multi_level_review_item(
         )
     
     username = current_user["username"]
+    
+    if current_level_value == "first_review" and ds.assigned_first_reviewer != username:
+        raise HTTPException(
+            status_code=403,
+            detail=f"您没有权限审核此数据集。此数据集的初审员已分配为: {ds.assigned_first_reviewer or '未分配'}"
+        )
+    elif current_level_value == "second_review" and ds.assigned_second_reviewer != username:
+        raise HTTPException(
+            status_code=403,
+            detail=f"您没有权限审核此数据集。此数据集的复审员已分配为: {ds.assigned_second_reviewer or '未分配'}"
+        )
+    elif current_level_value == "final_review" and ds.assigned_final_reviewer != username:
+        raise HTTPException(
+            status_code=403,
+            detail=f"您没有权限审核此数据集。此数据集的终审员已分配为: {ds.assigned_final_reviewer or '未分配'}"
+        )
+    
     if current_level_value == "second_review" and ds.first_reviewer == username:
         raise HTTPException(
             status_code=403,
@@ -1268,6 +1346,23 @@ def complete_multi_level_review(
         )
     
     username = current_user["username"]
+    
+    if current_level_value == "first_review" and ds.assigned_first_reviewer != username:
+        raise HTTPException(
+            status_code=403,
+            detail=f"您没有权限审核此数据集。此数据集的初审员已分配为: {ds.assigned_first_reviewer or '未分配'}"
+        )
+    elif current_level_value == "second_review" and ds.assigned_second_reviewer != username:
+        raise HTTPException(
+            status_code=403,
+            detail=f"您没有权限审核此数据集。此数据集的复审员已分配为: {ds.assigned_second_reviewer or '未分配'}"
+        )
+    elif current_level_value == "final_review" and ds.assigned_final_reviewer != username:
+        raise HTTPException(
+            status_code=403,
+            detail=f"您没有权限审核此数据集。此数据集的终审员已分配为: {ds.assigned_final_reviewer or '未分配'}"
+        )
+    
     if current_level_value == "second_review" and ds.first_reviewer == username:
         raise HTTPException(
             status_code=403,
@@ -2099,19 +2194,17 @@ def get_my_assigned_reviews(
     
     if user_role == UserRole.first_reviewer.value:
         query = query.filter(
-            or_(
-                Dataset.assigned_first_reviewer == username,
-                Dataset.current_review_level == ReviewLevel.first_review
-            )
+            Dataset.assigned_first_reviewer == username,
+            Dataset.current_review_level == ReviewLevel.first_review
         )
     elif user_role == UserRole.second_reviewer.value:
         query = query.filter(
-            or_(
-                Dataset.assigned_second_reviewer == username,
-                Dataset.current_review_level == ReviewLevel.second_review
-            )
+            Dataset.assigned_second_reviewer == username,
+            Dataset.current_review_level == ReviewLevel.second_review
         )
     elif user_role == UserRole.admin.value:
+        pass
+    elif user_role == UserRole.reviewer.value:
         query = query.filter(
             or_(
                 Dataset.assigned_first_reviewer == username,
@@ -2126,28 +2219,54 @@ def get_my_assigned_reviews(
     for ds in datasets:
         current_level = ds.current_review_level.value if ds.current_review_level else "first_review"
         
-        is_assigned = False
-        if current_level == "first_review" and ds.assigned_first_reviewer == username:
-            is_assigned = True
-        elif current_level == "second_review" and ds.assigned_second_reviewer == username:
-            is_assigned = True
-        elif current_level == "final_review" and ds.assigned_final_reviewer == username:
-            is_assigned = True
+        if user_role == UserRole.admin.value:
+            pass
+        elif user_role == UserRole.first_reviewer.value:
+            if not (ds.assigned_first_reviewer == username and current_level == "first_review"):
+                continue
+        elif user_role == UserRole.second_reviewer.value:
+            if not (ds.assigned_second_reviewer == username and current_level == "second_review"):
+                continue
+        elif user_role == UserRole.reviewer.value:
+            is_assigned = False
+            if current_level == "first_review" and ds.assigned_first_reviewer == username:
+                is_assigned = True
+            elif current_level == "second_review" and ds.assigned_second_reviewer == username:
+                is_assigned = True
+            elif current_level == "final_review" and ds.assigned_final_reviewer == username:
+                is_assigned = True
+            if not is_assigned:
+                continue
         
-        if is_assigned or user_role == UserRole.admin.value:
-            assigned_reviews.append({
-                "dataset_id": ds.id,
-                "dataset_name": ds.name,
-                "status": ds.status.value,
-                "current_review_level": current_level,
-                "required_review_levels": ds.required_review_levels,
-                "assigned_first_reviewer": ds.assigned_first_reviewer,
-                "assigned_second_reviewer": ds.assigned_second_reviewer,
-                "assigned_final_reviewer": ds.assigned_final_reviewer,
-                "review_assignment_mode": ds.review_assignment_mode.value if ds.review_assignment_mode else None,
-                "has_disputes": ds.has_disputes,
-                "dispute_count": ds.dispute_count
-            })
+        item_count = db.query(func.count(DataItem.id)).filter(
+            DataItem.dataset_id == ds.id
+        ).scalar() or 0
+        
+        assigned_reviews.append({
+            "dataset_id": ds.id,
+            "dataset_name": ds.name,
+            "status": ds.status.value,
+            "current_review_level": current_level,
+            "required_review_levels": ds.required_review_levels,
+            "assigned_first_reviewer": ds.assigned_first_reviewer,
+            "assigned_second_reviewer": ds.assigned_second_reviewer,
+            "assigned_final_reviewer": ds.assigned_final_reviewer,
+            "review_assignment_mode": ds.review_assignment_mode.value if ds.review_assignment_mode else None,
+            "has_disputes": ds.has_disputes,
+            "dispute_count": ds.dispute_count,
+            "item_count": item_count,
+            "reviewed_count": ds.reviewed_count or 0,
+            "approved_count": ds.approved_count or 0,
+            "rejected_count": ds.rejected_count or 0,
+            "submitted_at": ds.submitted_at.isoformat() if ds.submitted_at else None,
+            "project_id": ds.project_id,
+            "review_mode": _get_enum_value(ds.review_mode, "quick"),
+            "review_completed": ds.review_completed,
+            "first_review_completed": ds.first_review_completed,
+            "second_review_completed": ds.second_review_completed,
+            "final_review_completed": ds.final_review_completed,
+            "description": ds.description,
+        })
     
     return {
         "username": username,
