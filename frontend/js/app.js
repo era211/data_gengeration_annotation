@@ -606,57 +606,166 @@ const DATASET_STATUS_BADGE = {
    ===================================================================== */
 register('#/users', renderUsersPage);
 
+let _usersPageTab = 'users';
+
 async function renderUsersPage() {
   const main = document.getElementById('main-content');
   main.innerHTML = `<div class="spinner" style="margin:60px auto;display:block"></div>`;
 
-  const users = await API.get('/api/auth/users').catch(() => []);
+  const tab = _usersPageTab || 'users';
+  
+  let content = '';
+  
+  if (tab === 'users') {
+    const users = await API.get('/api/auth/users').catch(() => []);
+    content = renderUsersTab(users);
+  } else if (tab === 'review-assignment') {
+    content = await renderReviewAssignmentTab();
+  } else if (tab === 'disputes') {
+    content = await renderDisputesTab();
+  }
 
   main.innerHTML = `
     <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:24px">
       <div>
-        <h1 style="font-size:1.5rem;font-weight:700">用户管理</h1>
-        <p style="color:var(--gray-500);font-size:.9rem;margin-top:4px">管理系统用户和角色权限</p>
+        <h1 style="font-size:1.5rem;font-weight:700">管理中心</h1>
+        <p style="color:var(--gray-500);font-size:.9rem;margin-top:4px">用户管理、审核任务分配、争议处理</p>
       </div>
-      <button class="btn btn-primary" onclick="showCreateUserModal()">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-        新建用户
+      ${tab === 'users' ? `
+        <button class="btn btn-primary" onclick="showCreateUserModal()">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+          新建用户
+        </button>
+      ` : ''}
+    </div>
+
+    <div class="tabs" style="margin-bottom:24px">
+      <button class="tab-btn ${tab === 'users' ? 'active' : ''}" onclick="switchUsersTab('users')">
+        👥 用户管理
+      </button>
+      <button class="tab-btn ${tab === 'review-assignment' ? 'active' : ''}" onclick="switchUsersTab('review-assignment')">
+        📋 审核任务管理
+      </button>
+      <button class="tab-btn ${tab === 'disputes' ? 'active' : ''}" onclick="switchUsersTab('disputes')">
+        ⚠️ 争议处理
       </button>
     </div>
 
-    ${users.length === 0 ? `
+    ${content}
+  `;
+}
+
+function renderUsersTab(users) {
+  if (users.length === 0) {
+    return `
       <div class="empty-state">
         <svg width="64" height="64" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="12" cy="7" r="4"/><path d="M5 21v-2a7 7 0 0 1 14 0v2"/></svg>
         <p>还没有用户</p>
       </div>
-    ` : `
-      <div class="card">
+    `;
+  }
+  
+  return `
+    <div class="card">
+      <div class="card-header">
+        <span class="card-title">用户列表 (${users.length})</span>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>用户名</th>
+              <th>角色</th>
+              <th>状态</th>
+              <th>创建时间</th>
+              <th>操作</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${users.map(u => `
+              <tr>
+                <td>${u.id}</td>
+                <td style="font-weight:500">${escHtml(u.username)}</td>
+                <td><span class="badge ${ROLE_BADGE[u.role]}">${ROLE_LABELS[u.role]}</span></td>
+                <td><span class="badge ${u.is_active ? 'badge-success' : 'badge-danger'}">${u.is_active ? '正常' : '禁用'}</span></td>
+                <td style="color:var(--gray-500)">${fmtDate(u.created_at)}</td>
+                <td>
+                  <button class="btn btn-sm btn-secondary" onclick="showEditUserModal(${u.id}, '${escHtml(u.username)}', '${u.role}')">编辑</button>
+                  <button class="btn btn-sm btn-danger-outline" onclick="deleteUser(${u.id}, '${escHtml(u.username)}')" ${u.username === 'admin' ? 'disabled' : ''}>删除</button>
+                </td>
+              </tr>
+            `).join('')}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  `;
+}
+
+async function renderReviewAssignmentTab() {
+  try {
+    const allDatasets = await API.get('/api/datasets/all').catch(() => []);
+    const submittedDatasets = allDatasets.filter(ds => ds.status === 'submitted');
+    
+    if (submittedDatasets.length === 0) {
+      return `
+        <div class="empty-state">
+          <svg width="64" height="64" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+            <rect x="3" y="3" width="18" height="18" rx="2" ry="2"/>
+            <line x1="9" y1="9" x2="15" y2="9"/>
+            <line x1="9" y1="15" x2="15" y2="15"/>
+          </svg>
+          <p>当前没有待审核的数据集</p>
+        </div>
+      `;
+    }
+    
+    return `
+      <div class="card" style="margin-bottom:24px">
         <div class="card-header">
-          <span class="card-title">用户列表 (${users.length})</span>
+          <span class="card-title">待审核数据集 (${submittedDatasets.length})</span>
         </div>
         <div class="table-wrap">
           <table>
             <thead>
               <tr>
-                <th>ID</th>
-                <th>用户名</th>
-                <th>角色</th>
-                <th>状态</th>
-                <th>创建时间</th>
+                <th>数据集</th>
+                <th>当前审核阶段</th>
+                <th>审核模式</th>
+                <th>分配状态</th>
+                <th>进度</th>
                 <th>操作</th>
               </tr>
             </thead>
             <tbody>
-              ${users.map(u => `
+              ${submittedDatasets.map(ds => `
                 <tr>
-                  <td>${u.id}</td>
-                  <td style="font-weight:500">${escHtml(u.username)}</td>
-                  <td><span class="badge ${ROLE_BADGE[u.role]}">${ROLE_LABELS[u.role]}</span></td>
-                  <td><span class="badge ${u.is_active ? 'badge-success' : 'badge-danger'}">${u.is_active ? '正常' : '禁用'}</span></td>
-                  <td style="color:var(--gray-500)">${fmtDate(u.created_at)}</td>
                   <td>
-                    <button class="btn btn-sm btn-secondary" onclick="showEditUserModal(${u.id}, '${escHtml(u.username)}', '${u.role}')">编辑</button>
-                    <button class="btn btn-sm btn-danger-outline" onclick="deleteUser(${u.id}, '${escHtml(u.username)}')" ${u.username === 'admin' ? 'disabled' : ''}>删除</button>
+                    <div style="font-weight:500">${escHtml(ds.name)}</div>
+                    <div style="font-size:.8rem;color:var(--gray-500)">${ds.item_count || 0} 条数据</div>
+                  </td>
+                  <td>
+                    <span class="badge badge-info">${getReviewLevelLabel(ds.current_review_level)}</span>
+                  </td>
+                  <td>
+                    <span class="badge ${ds.review_assignment_mode === 'auto' ? 'badge-success' : 'badge-secondary'}">
+                      ${ds.review_assignment_mode === 'auto' ? '自动分配' : '手动分配'}
+                    </span>
+                  </td>
+                  <td>
+                    ${renderAssignmentStatus(ds)}
+                  </td>
+                  <td>
+                    <div style="font-size:.85rem">
+                      已审核: ${ds.reviewed_count || 0}/${ds.item_count || 0}<br>
+                      通过: ${ds.approved_count || 0}, 拒绝: ${ds.rejected_count || 0}
+                    </div>
+                  </td>
+                  <td>
+                    <button class="btn btn-sm btn-primary" onclick="showAssignmentModal(${ds.id}, '${escHtml(ds.name)}', '${ds.current_review_level}')">
+                      分配审核员
+                    </button>
                   </td>
                 </tr>
               `).join('')}
@@ -664,9 +773,330 @@ async function renderUsersPage() {
           </table>
         </div>
       </div>
-    `}
-  `;
+
+      <div class="card">
+        <div class="card-header">
+          <span class="card-title">说明</span>
+        </div>
+        <div class="card-body" style="font-size:.9rem;color:var(--gray-600)">
+          <div style="margin-bottom:12px"><strong>审核阶段说明：</strong></div>
+          <ul style="margin:0 0 0 20px;padding:0">
+            <li style="margin-bottom:6px"><strong>初审 (first_review)：</strong>由初审员对已标注数据进行首次审核</li>
+            <li style="margin-bottom:6px"><strong>复审 (second_review)：</strong>由复审员对初审通过的数据进行二次审核</li>
+            <li style="margin-bottom:6px"><strong>终审 (final_review)：</strong>由管理员对复审通过的数据进行最终审核</li>
+          </ul>
+          <div style="margin-top:16px;margin-bottom:12px"><strong>分配模式说明：</strong></div>
+          <ul style="margin:0 0 0 20px;padding:0">
+            <li style="margin-bottom:6px"><strong>手动分配：</strong>管理员手动选择审核员分配任务</li>
+            <li style="margin-bottom:6px"><strong>自动分配：</strong>系统自动将任务分配给可用的对应角色审核员</li>
+          </ul>
+        </div>
+      </div>
+    `;
+  } catch (e) {
+    return `
+      <div class="empty-state">
+        <p style="color:var(--danger)">加载失败：${e.message || '未知错误'}</p>
+      </div>
+    `;
+  }
 }
+
+function getReviewLevelLabel(level) {
+  const labels = {
+    first_review: '初审',
+    second_review: '复审',
+    final_review: '终审'
+  };
+  return labels[level] || level || '初审';
+}
+
+function renderAssignmentStatus(ds) {
+  const currentLevel = ds.current_review_level || 'first_review';
+  let assigned = null;
+  
+  if (currentLevel === 'first_review') {
+    assigned = ds.assigned_first_reviewer;
+  } else if (currentLevel === 'second_review') {
+    assigned = ds.assigned_second_reviewer;
+  } else if (currentLevel === 'final_review') {
+    assigned = ds.assigned_final_reviewer;
+  }
+  
+  if (assigned) {
+    return `<span class="badge badge-success">已分配: ${escHtml(assigned)}</span>`;
+  }
+  return `<span class="badge badge-warning">未分配</span>`;
+}
+
+async function renderDisputesTab() {
+  try {
+    const allDatasets = await API.get('/api/datasets/all').catch(() => []);
+    const datasetsWithDisputes = allDatasets.filter(ds => ds.has_disputes || (ds.dispute_count && ds.dispute_count > 0));
+    
+    let allDisputes = [];
+    
+    for (const ds of datasetsWithDisputes) {
+      try {
+        const disputes = await API.get(`/api/datasets/${ds.id}/disputes`).catch(() => ({ disputes: [] }));
+        if (disputes.disputes && disputes.disputes.length > 0) {
+          allDisputes = allDisputes.concat(
+            disputes.disputes.map(d => ({ ...d, dataset_name: ds.name, dataset_id: ds.id }))
+          );
+        }
+      } catch (e) {
+        // 忽略错误
+      }
+    }
+    
+    if (allDisputes.length === 0) {
+      return `
+        <div class="empty-state">
+          <svg width="64" height="64" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+          </svg>
+          <p>当前没有争议数据</p>
+        </div>
+      `;
+    }
+    
+    const disputeStatusLabels = {
+      none: '无争议',
+      pending: '待处理',
+      escalated: '已升级',
+      resolved: '已解决'
+    };
+    
+    const disputeStatusBadge = {
+      none: 'badge-secondary',
+      pending: 'badge-warning',
+      escalated: 'badge-danger',
+      resolved: 'badge-success'
+    };
+    
+    return `
+      <div class="card">
+        <div class="card-header">
+          <span class="card-title">争议数据列表 (${allDisputes.length})</span>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>数据集</th>
+                <th>数据项ID</th>
+                <th>争议状态</th>
+                <th>争议原因</th>
+                <th>审核状态</th>
+                <th>操作</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${allDisputes.map(d => `
+                <tr>
+                  <td>
+                    <div style="font-weight:500">${escHtml(d.dataset_name)}</div>
+                  </td>
+                  <td>${d.item_id}</td>
+                  <td>
+                    <span class="badge ${disputeStatusBadge[d.dispute_status] || 'badge-secondary'}">
+                      ${disputeStatusLabels[d.dispute_status] || d.dispute_status}
+                    </span>
+                  </td>
+                  <td style="max-width:300px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${escHtml(d.dispute_reason || '')}">
+                    ${escHtml(d.dispute_reason || '-')}
+                  </td>
+                  <td>
+                    <div style="font-size:.85rem">
+                      初审: <span class="badge ${d.first_review_status === 'reviewed' ? 'badge-success' : d.first_review_status === 'rejected' ? 'badge-danger' : 'badge-secondary'}">
+                        ${d.first_review_status || '-'}
+                      </span><br>
+                      复审: <span class="badge ${d.second_review_status === 'reviewed' ? 'badge-success' : d.second_review_status === 'rejected' ? 'badge-danger' : 'badge-secondary'}">
+                        ${d.second_review_status || '-'}
+                      </span>
+                    </div>
+                  </td>
+                  <td>
+                    ${d.dispute_status === 'pending' ? `
+                      <button class="btn btn-sm btn-info" onclick="showEscalateDisputeModal(${d.dataset_id}, ${d.item_id})">升级争议</button>
+                      <button class="btn btn-sm btn-primary" onclick="showResolveDisputeModal(${d.dataset_id}, ${d.item_id})">解决争议</button>
+                    ` : d.dispute_status === 'escalated' ? `
+                      <button class="btn btn-sm btn-primary" onclick="showResolveDisputeModal(${d.dataset_id}, ${d.item_id})">解决争议</button>
+                    ` : `
+                      <span class="badge badge-success">已解决</span>
+                    `}
+                  </td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    `;
+  } catch (e) {
+    return `
+      <div class="empty-state">
+        <p style="color:var(--danger)">加载失败：${e.message || '未知错误'}</p>
+      </div>
+    `;
+  }
+}
+
+window.switchUsersTab = function (tab) {
+  _usersPageTab = tab;
+  renderUsersPage();
+};
+
+window.showAssignmentModal = async function (datasetId, datasetName, currentLevel) {
+  const levelLabel = getReviewLevelLabel(currentLevel);
+  
+  try {
+    const reviewers = await API.get(`/api/datasets/reviewers/available?review_level=${currentLevel}`).catch(() => ({ reviewers: [] }));
+    
+    openModal(`
+      <div class="modal-title">分配审核员 - ${escHtml(datasetName)}</div>
+      <div style="margin-bottom:16px">
+        <strong>当前审核阶段：</strong><span class="badge badge-info">${levelLabel}</span>
+      </div>
+      
+      <div class="form-group">
+        <label>选择审核员</label>
+        <select id="assign-reviewer-select" class="form-input">
+          <option value="">-- 请选择审核员 --</option>
+          ${(reviewers.reviewers || []).map(r => `
+            <option value="${r.username}">${r.username} (${ROLE_LABELS[r.role] || r.role})</option>
+          `).join('')}
+        </select>
+        ${(reviewers.reviewers || []).length === 0 ? `
+          <div style="font-size:.85rem;color:var(--warning);margin-top:8px">
+            ⚠️ 没有可用的${levelLabel}员，请先创建对应角色的用户
+          </div>
+        ` : ''}
+      </div>
+      
+      <div class="form-group">
+        <label>或使用自动分配</label>
+        <button class="btn btn-secondary" onclick="doAutoAssignReviewers(${datasetId}, '${datasetName}')" style="width:100%">
+          🤖 自动分配审核员
+        </button>
+        <div style="font-size:.8rem;color:var(--gray-500);margin-top:8px">
+          系统会自动将任务分配给可用的对应角色审核员
+        </div>
+      </div>
+      
+      <div class="modal-footer">
+        <button class="btn btn-secondary" onclick="closeModal()">取消</button>
+        <button class="btn btn-primary" onclick="doAssignReviewer(${datasetId}, '${currentLevel}')">确认分配</button>
+      </div>
+    `);
+  } catch (e) {
+    toast('加载审核员列表失败', 'error');
+  }
+};
+
+window.doAssignReviewer = async function (datasetId, reviewLevel) {
+  const reviewerUsername = document.getElementById('assign-reviewer-select').value;
+  
+  if (!reviewerUsername) {
+    toast('请选择审核员', 'warning');
+    return;
+  }
+  
+  try {
+    await API.post(`/api/datasets/${datasetId}/assign-reviewer`, {
+      review_level: reviewLevel,
+      reviewer_username: reviewerUsername
+    });
+    
+    closeModal();
+    toast('审核员分配成功', 'success');
+    renderUsersPage();
+  } catch (e) {
+    toast(e.message || '分配失败', 'error');
+  }
+};
+
+window.doAutoAssignReviewers = async function (datasetId, datasetName) {
+  try {
+    const result = await API.post(`/api/datasets/${datasetId}/auto-assign-reviewers`, {});
+    
+    closeModal();
+    toast('自动分配成功', 'success');
+    renderUsersPage();
+  } catch (e) {
+    toast(e.message || '自动分配失败', 'error');
+  }
+};
+
+window.showEscalateDisputeModal = function (datasetId, itemId) {
+  openModal(`
+    <div class="modal-title">升级争议</div>
+    <div style="margin-bottom:16px;color:var(--gray-600)">
+      确定要将此争议升级到更高审核级别吗？<br>
+      升级后，争议将由更高层级的审核员处理。
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-secondary" onclick="closeModal()">取消</button>
+      <button class="btn btn-danger" onclick="doEscalateDispute(${datasetId}, ${itemId})">确认升级</button>
+    </div>
+  `);
+};
+
+window.doEscalateDispute = async function (datasetId, itemId) {
+  try {
+    await API.post(`/api/datasets/${datasetId}/items/${itemId}/escalate-dispute`, {});
+    
+    closeModal();
+    toast('争议已升级', 'success');
+    renderUsersPage();
+  } catch (e) {
+    toast(e.message || '升级失败', 'error');
+  }
+};
+
+window.showResolveDisputeModal = function (datasetId, itemId) {
+  openModal(`
+    <div class="modal-title">解决争议</div>
+    <div class="form-group">
+      <label>解决方案 *</label>
+      <textarea id="resolve-resolution" class="form-input" rows="4" placeholder="请输入解决方案说明"></textarea>
+    </div>
+    <div class="form-group">
+      <label>审核结果</label>
+      <select id="resolve-approved" class="form-input">
+        <option value="true">✅ 通过（审核通过）</option>
+        <option value="false">❌ 拒绝（审核拒绝）</option>
+      </select>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-secondary" onclick="closeModal()">取消</button>
+      <button class="btn btn-primary" onclick="doResolveDispute(${datasetId}, ${itemId})">确认解决</button>
+    </div>
+  `);
+};
+
+window.doResolveDispute = async function (datasetId, itemId) {
+  const resolution = document.getElementById('resolve-resolution').value.trim();
+  const approved = document.getElementById('resolve-approved').value === 'true';
+  
+  if (!resolution) {
+    toast('请输入解决方案说明', 'warning');
+    return;
+  }
+  
+  try {
+    await API.post(`/api/datasets/${datasetId}/items/${itemId}/resolve-dispute`, {
+      resolution,
+      approved
+    });
+    
+    closeModal();
+    toast('争议已解决', 'success');
+    renderUsersPage();
+  } catch (e) {
+    toast(e.message || '解决失败', 'error');
+  }
+};
 
 window.showCreateUserModal = function () {
   openModal(`
@@ -687,9 +1117,18 @@ window.showCreateUserModal = function () {
       <label>角色 *</label>
       <select id="cu-role">
         <option value="annotator">标注员</option>
-        <option value="reviewer">审核员</option>
+        <option value="first_reviewer">初审员</option>
+        <option value="second_reviewer">复审员</option>
+        <option value="reviewer">通用审核员（需管理员分配任务）</option>
         <option value="admin">管理员</option>
       </select>
+      <div style="font-size:.8rem;color:var(--gray-500);margin-top:8px">
+        <strong>标注员:</strong> 进行数据标注和提交审核<br>
+        <strong>初审员:</strong> 仅能进行第一阶段审核（初审）<br>
+        <strong>复审员:</strong> 仅能进行第二阶段审核（复审）<br>
+        <strong>通用审核员:</strong> 需管理员分配审核任务后方可进行审核<br>
+        <strong>管理员:</strong> 全部权限（包括用户管理、审核任务分配、争议处理）
+      </div>
     </div>
     <div class="modal-footer">
       <button class="btn btn-secondary" onclick="closeModal()">取消</button>
@@ -754,7 +1193,9 @@ window.showEditUserModal = function (id, username, role) {
       <label>角色</label>
       <select id="eu-role">
         <option value="annotator" ${role === 'annotator' ? 'selected' : ''}>标注员</option>
-        <option value="reviewer" ${role === 'reviewer' ? 'selected' : ''}>审核员</option>
+        <option value="first_reviewer" ${role === 'first_reviewer' ? 'selected' : ''}>初审员</option>
+        <option value="second_reviewer" ${role === 'second_reviewer' ? 'selected' : ''}>复审员</option>
+        <option value="reviewer" ${role === 'reviewer' ? 'selected' : ''}>通用审核员（需管理员分配任务）</option>
         <option value="admin" ${role === 'admin' ? 'selected' : ''}>管理员</option>
       </select>
     </div>
