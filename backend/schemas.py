@@ -226,6 +226,9 @@ class DatasetOut(BaseModel):
     first_reviewed_at: Optional[datetime] = None
     second_reviewed_at: Optional[datetime] = None
     final_reviewed_at: Optional[datetime] = None
+    assigned_first_reviewer: Optional[str] = None
+    assigned_second_reviewer: Optional[str] = None
+    assigned_final_reviewer: Optional[str] = None
 
     model_config = {"from_attributes": True}
 

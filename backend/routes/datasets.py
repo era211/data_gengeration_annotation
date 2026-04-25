@@ -74,6 +74,9 @@ def _dataset_out(ds: Dataset, db: Session) -> dict:
         "first_reviewed_at": ds.first_reviewed_at.isoformat() if ds.first_reviewed_at else None,
         "second_reviewed_at": ds.second_reviewed_at.isoformat() if ds.second_reviewed_at else None,
         "final_reviewed_at": ds.final_reviewed_at.isoformat() if ds.final_reviewed_at else None,
+        "assigned_first_reviewer": ds.assigned_first_reviewer,
+        "assigned_second_reviewer": ds.assigned_second_reviewer,
+        "assigned_final_reviewer": ds.assigned_final_reviewer,
     }
 
 
